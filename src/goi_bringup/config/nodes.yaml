@@ -1,0 +1,36 @@
+# ROS parameters for the project's nodes (geometry of the rail itself is in rail.yaml).
+localization:
+  ros__parameters:
+    frame_url: http://localhost:8080/frame.jpg   # images over HTTP: ROS images don't cross sessions
+    rate: 5.0             # Hz
+    median_of: 3          # frames per estimate (tag jitter ~1 mm / 0.8 deg per frame)
+    max_move: 1.2         # m from the calibration pose; farther = rejected as a bad detection
+
+locomotion:
+  ros__parameters:
+    pad_r: 0.22           # m forward of the base where the pad (closed gripper) is planted. With
+                          # -60 deg pitch this works from 1 cm below to 5 cm above the desk, +-3 cm
+    pad_pitch: -60.0      # deg; gripper pitch during the stroke
+    desk_z: 0.0           # fingertip z that just touches the desk. MEASURE (tune per pad)
+    press: 0.005          # m below desk_z to press, for traction. Keep small: servos stall
+    lift: 0.04            # m above desk_z between strokes
+    stroke_max: 0.05      # m per stroke (the pad sweeps this far relative to the base)
+    stroke_ms: 1500
+    settle_s: 0.5         # wait after parking before reading the position
+    tolerance: 0.01       # m, default goal tolerance
+    max_strokes: 40
+    min_progress: 0.003   # m; 3 strokes in a row below this = stuck/slipping, abort
+    pose_max_age: 1.5     # s; older rail_position = tag not seen (arm in the way?)
+
+manipulation:
+  ros__parameters:
+    backoff: 0.04         # pre-grasp distance along the gripper axis
+    lift: 0.06            # m to lift after grasping
+    release_gap: 0.01     # m above the surface when letting go
+
+perception:
+  ros__parameters:
+    detector_url: http://localhost:8091/detect   # host-side YOLO (host/detector_server.py)
+    rate: 4.0
+    min_conf: 0.25
+    object_z: 0.02        # assumed height of the point we track (top of most desk objects)

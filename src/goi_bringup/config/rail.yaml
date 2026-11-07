@@ -1,0 +1,14 @@
+# The passive rail and the frames built on it. MEASURE AND EDIT for your desk.
+#
+# Frames (meters):
+#   desk  fixed. It is the arm's base frame at the moment calibrate.py ran, so calibrate with
+#         the carriage at rail position 0 (e.g. against the left end stop) and leave it there
+#         until calibration finishes. Origin on the table under the base axis, x forward (over
+#         the desk), y left, z up.
+#   base  the arm's kinematics frame, which rides on the carriage. base_pose = base in desk.
+# Rail position s = dot(base_xy - rail_origin, rail_dir): how far the carriage has rolled.
+rail:
+  origin: [0.0, 0.0]      # desk xy of s = 0 (where the base was at calibration)
+  dir: [0.0, 1.0]         # unit vector along the rail, in the desk frame (+y = arm's left)
+  s_min: 0.0              # usable travel (end stops), m
+  s_max: 0.80

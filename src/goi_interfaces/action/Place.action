@@ -1,0 +1,7 @@
+# Set the held object down at `target` (desk frame) from where the base is now.
+geometry_msgs/Point target      # z = height of the surface to put it on
+---
+bool success
+string message
+---
+string stage

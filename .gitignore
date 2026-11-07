@@ -1,0 +1,10 @@
+build/
+install/
+log/
+__pycache__/
+*.pyc
+.env
+host/.venv/
+host/models/
+calibration/
+*.bak

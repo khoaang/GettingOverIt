@@ -1,0 +1,11 @@
+arm_driver:
+  ros__parameters:
+    port: /dev/serial/by-id/usb-1a86_USB_Serial-if00-port0
+    baudrate: 115200
+    publish_rate: 20.0
+    boot_wait: 3.5
+    default_move_ms: 500
+    # base, shoulder, elbow, wrist_pitch, wrist_roll, gripper
+    directions: [1, 1, 1, 1, 1, 1]
+    # Reject commands putting elbow/wrist/fingertips behind this x (m). Monitor is behind the arm.
+    min_x: -0.05
