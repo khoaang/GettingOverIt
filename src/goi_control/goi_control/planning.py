@@ -1,4 +1,5 @@
-"""Pure planning functions (no ROS, unit-tested): where to put the base, and push-stroke geometry."""
+"""Pure planning functions (no ROS, unit-tested): where to put the base. Stroke geometry is in
+goi_model.stroke."""
 import math
 
 import numpy as np
@@ -34,11 +35,3 @@ def rail_dir_in_base(rail, yaw):
     dx, dy = rail.dir
     return np.array([c * dx + s * dy, -s * dx + c * dy])
 
-
-def stroke_points(delta, dir_base, pad_r, n):
-    """Base-frame (x, y) pad path for one push stroke that moves the base by `delta` m along the
-    rail. The planted pad sweeps the opposite way relative to the base, centred `pad_r` ahead."""
-    centre = np.array([pad_r, 0.0])
-    start = centre + 0.5 * delta * dir_base
-    end = centre - 0.5 * delta * dir_base
-    return [tuple(start + (end - start) * i / (n - 1)) for i in range(n)]

@@ -32,7 +32,8 @@ from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from std_msgs.msg import Float64
 
-from goi_control.planning import rail_dir_in_base, stroke_points
+from goi_control.planning import rail_dir_in_base
+from goi_model.stroke import stroke_points
 
 PAD_GRIPPER = -0.03   # gripper closed on nothing: fingers together form the pad
 

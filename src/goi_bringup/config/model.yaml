@@ -1,0 +1,55 @@
+# Physical model (goi_model). ESTIMATE = guessed, not measured yet.
+
+# Servos. Hiwonder lists the LeArm AI (bus-servo version) as LX-225 x2 + HTS-25L x3 (~25 kg.cm
+# stall at 7.4 V) and HTS-16H x1 (16 kg.cm). Which servo sits on which joint isn't published:
+# Check the labels. Assumed here: the 16 kg.cm one is the gripper (ID 1).
+# Stall torque isn't a continuous rating; the model uses stall * derate.
+servos:
+  stall_kgcm:             # 1 kg.cm = 0.0981 N.m
+    base: 25.0
+    shoulder: 25.0
+    elbow: 25.0
+    wrist_pitch: 25.0
+    wrist_roll: 25.0
+    gripper: 16.0
+  derate: 0.5             # fraction of stall we're willing to hold for a 1.5 s stroke
+
+# Point masses that load the arm joints, at their zero-configuration (arm straight up) position
+# in the desk frame, riding on the link after joint `link` (1 = base yaw ... 5 = wrist roll).
+# ESTIMATE: servos ~60 g each, brackets/gripper guessed. Weigh parts if the statics are marginal.
+masses:
+  - {name: elbow_servo,   kg: 0.062, link: 2, p: [0.0, 0.0, 0.200]}
+  - {name: upper_bracket, kg: 0.030, link: 2, p: [0.0, 0.0, 0.150]}
+  - {name: wrist_servo,   kg: 0.062, link: 3, p: [0.0, 0.0, 0.290]}
+  - {name: fore_bracket,  kg: 0.025, link: 3, p: [0.0, 0.0, 0.245]}
+  - {name: hand,          kg: 0.150, link: 5, p: [0.0, 0.0, 0.340]}  # roll + gripper servos, fingers
+  - {name: k210,          kg: 0.035, link: 5, p: [0.035, 0.0, 0.360]}  # WonderMV + bracket, at mount_xyz
+
+# Push stroke contact (locomotion feasibility).
+contact:
+  mu_pad: 0.5             # ESTIMATE pad-on-desk friction. Measure: tilt a board until it slips
+  rail_force: 1.0         # N to keep the carriage rolling (with the arm on it). MEASURE with a
+                          # luggage/spring scale, pulling slowly along the rail
+
+# Rail position filter (goi_model.rail_filter): state = (s, eta), eta = metres of base motion
+# per metre of commanded stroke (< 1: slip, servo compliance, carriage play).
+filter:
+  eta0: 0.8
+  eta0_sigma: 0.3
+  meas_sigma: 0.002       # m, AprilTag (median of 3 frames)
+  stroke_sigma_frac: 0.15 # 1-sigma error of a stroke as a fraction of its length
+  eta_drift: 0.02         # per stroke (traction changes along the desk)
+  gate: 4.0               # reject measurements more than this many sigma from the prediction
+
+# K210 (Hiwonder WonderMV) on the wrist: eye-in-hand. Tool frame = fingertips, z along the
+# approach direction (out of the fingers). Camera frame = OpenCV (z optical axis, x right, y down).
+# ESTIMATE until hand-eye calibration (goi_model.k210.hand_eye).
+k210:
+  width: 320              # QVGA, the usual K210 resolution
+  height: 240
+  fx: 290.0               # ESTIMATE (~58 deg HFOV). Calibrate with a checkerboard
+  fy: 290.0
+  cx: 160.0
+  cy: 120.0
+  mount_xyz: [0.035, 0.0, -0.08]   # camera origin in the tool frame, m: 3.5 cm above, 8 cm back
+  mount_rpy_deg: [0.0, 0.0, -90.0] # optical axis along the approach direction

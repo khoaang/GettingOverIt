@@ -16,6 +16,7 @@
   <exec_depend>arm_driver</exec_depend>
   <exec_depend>goi_interfaces</exec_depend>
   <exec_depend>goi_perception</exec_depend>
+  <exec_depend>goi_model</exec_depend>
 
   <test_depend>python3-pytest</test_depend>
 

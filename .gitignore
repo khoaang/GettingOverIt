@@ -8,3 +8,5 @@ host/.venv/
 host/models/
 calibration/
 *.bak
+.pytest_cache/
+*.rrd
