@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Functionality · Getting Over It</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div class="wrap mast">
+      <p>EECS C106A <span> / </span> Final project report</p>
+      <p>Fall 2026</p>
+    </div>
+    <div class="wrap">
+      <nav aria-label="Report pages">
+        <a href="index.html">Home</a>
+        <a href="functionality.html" aria-current="page">Functionality</a>
+        <a href="team.html">Team</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap">
+      <h1>Functionality</h1>
+      <section>
+        <h2>Hardware</h2>
+        <p>A six-degree-of-freedom LeArm AI rides on a carriage along a T-slot rail. A K210 camera sits at the wrist and moves with the gripper. AprilTags at the two ends of the rail provide fixed landmarks. The arm can propel the carriage along the passive rail. A motorized rail drive with an encoder is our backup option.</p>
+        <div class="pair">
+          <figure>
+          <!-- Replace the placeholder with <img src="media/carriage.jpg" alt="Carriage and T-slot rail at the desk edge."> when available. -->
+          <div class="placeholder">Hardware photograph forthcoming</div>
+          <figcaption>Carriage and T-slot rail at the desk edge.</figcaption>
+        </figure>
+          <figure>
+          <!-- Replace the placeholder with <img src="media/wrist.jpg" alt="K210 camera mounted beside the gripper."> when available. -->
+          <div class="placeholder">Hardware photograph forthcoming</div>
+          <figcaption>K210 camera mounted beside the gripper.</figcaption>
+        </figure>
+        </div>
+      </section>
+      <section><h2>Sensing</h2>
+        <p>The wrist camera observes an endpoint tag to estimate where the carriage sits along the rail. Between sightings, the controller estimates travel from the length of each push. For a blue block, the camera finds the lower edges of its colored faces. Projecting those edges onto the desk gives the arm a grasp location and the orientation of a face.</p>
+        <p>For the pen trials, we are testing YOLO detection using wrist-camera images. We have also installed an ultrasonic distance sensor and are testing its readings alongside the rail encoder.</p>
+        <figure class="observation">
+          <img src="media/wrist-tag.jpg" width="320" height="240" loading="lazy" alt="An AprilTag on the desk to the left of a light-colored block.">
+          <figcaption>In this wrist-camera test frame, the tag at left is a fixed landmark. Its position in the image helps the controller estimate the carriage’s position along the rail.</figcaption>
+        </figure>
+      </section>
+      <section><h2>Planning</h2>
+        <p>For a block pickup, the planner considers carriage positions at 1 cm intervals. It checks which positions put the block within reach, then favors shorter moves and an approach square to a block face. If it moves the base, it looks for the block again before grasping.</p>
+        <p>The same gripper must hold the payload and push the base. When the destination is too far away for a direct placement, the block routine chooses an intermediate spot on the desk, sets the block down, advances the carriage, and picks it up again.</p>
+      </section>
+      <section><h2>Actuation</h2>
+        <p>Inverse kinematics converts each desired gripper pose into joint angles. During a push, the arm lowers its closed gripper onto the desk, sweeps it back to move the carriage, then lifts and resets. During a pickup, it approaches with open fingers, closes around the object, and lifts. The block routine checks how far the fingers closed to detect a missed grasp.</p>
+      </section>
+      <section><h2>Evaluation</h2>
+        <p>Self-propelled rail travel is working on the physical robot. Pen handling and ultrasonic ranging are still under test. We plan to vary the starting position and record three measures.</p>
+        <dl class="measures">
+          <dt>Rail stopping error</dt><dd>Absolute distance between the target mark and the final carriage position, in centimeters.</dd>
+          <dt>Pickup success</dt><dd>Trials in which the object clears the desk and stays in the gripper during the lift, divided by pickup attempts.</dd>
+          <dt>Delivery success</dt><dd>Trials ending with the object inside the bowl, divided by full retrieval attempts. We will report block and pen trials separately.</dd>
+        </dl>
+        <!-- Add trial counts, measured errors, and observations once testing is complete. -->
+      </section>
+  </main>
+  <footer class="wrap">Getting Over It · University of California, Berkeley</footer>
+</body>
+</html>
