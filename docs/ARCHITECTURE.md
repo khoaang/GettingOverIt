@@ -9,7 +9,8 @@ Running instructions are in `README.md`.
   voltage and temperature, not load.
 - Passive linear rail along the desk edge, base on the carriage.
 - Overhead webcam: carriage AprilTag + YOLO-World objects.
-- K210 (WonderMV) on the wrist and a WonderEcho voice module. Not connected in software yet.
+- K210 (WonderMV) on the wrist, on its own USB serial (USB-A port or a hub). Used as the
+  end-effector camera by `fetch`. WonderEcho voice module, not connected in software yet.
 
 ## Frames
 
@@ -62,9 +63,26 @@ over the plain loop (3.9 vs 4.5 strokes for 10 cm at eta 0.6). Not used by `loco
 ### K210
 
 g_desk_cam = g(q) X. `project` and `pixel_to_desk` (ray / plane intersection) convert between
-desk points and K210 pixels. X and the intrinsics in `model.yaml` are guesses: calibrate the
-intrinsics with a checkerboard, then solve X with `hand_eye` (Park & Martin, AX = XB) from >= 3
-views of a fixed tag.
+desk points and K210 pixels. X and fx in `model.yaml` were fitted by hand to three views of a tag
+and a cube. To do it properly, calibrate the intrinsics with a checkerboard, then solve X with
+`hand_eye` (Park & Martin, AX = XB) from >= 3 views of a fixed tag. The camera sits behind the
+wrist roll joint, so its pose does not include the roll.
+
+### Fetch
+
+`goi_control/fetch.py` runs the whole task with only the end-effector camera. `wrist_cam` takes
+320x240 photos from the K210 over serial (about 0.25 s each) and the detection runs on the PC.
+
+- Localization: an AprilTag at each end of the rail. The base is always between them, so one
+  sighting gives the rail position. Between sightings we use stroke odometry (eta x stroke).
+- Perception: the cube by color, other objects by name with YOLO-World. Pixels are projected onto
+  the desk plane, so objects are located in the base frame from wherever the arm is.
+- Locomotion: continuous push gait (plant, push, lift, return as one trajectory). 12 cm strokes at
+  a 1.0 s cycle gave about 7 cm/s with eta around 0.6.
+- Manipulation: the base moves to where the object is roughly lined up with the gripper and the
+  wrist rolls the rest. The grip is set from the object's width in the photo.
+- Transport: the gripper is also the push pad, so the object is set down toward the goal, the
+  base moves past it, and it is picked up again.
 
 ### Visualization
 
@@ -73,5 +91,7 @@ views of a fixed tag.
 ## TODO
 
 - Servo model per joint; measure rail force, mu_pad, link masses.
-- K210 link to the PC: through the ESP32 (new firmware command) or its own USB serial.
-- EKF in `locomotion_node`; check the wrist roll sign.
+- `fetch`: carrying a pen over more than one hop does not work yet (it has to be gripped near its
+  middle); pen detection is unreliable at 320x240.
+- `task_planner` moves the base while holding the object. It needs the set-down step from `fetch`.
+- EKF and the continuous gait in `locomotion_node`.
