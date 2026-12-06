@@ -10,5 +10,13 @@
 rail:
   origin: [0.0, 0.0]      # desk xy of s = 0 (where the base was at calibration)
   dir: [0.0, 1.0]         # unit vector along the rail, in the desk frame (+y = arm's left)
+  length: 0.79            # measured, m (the rail itself, end to end)
+  width: 0.14             # measured, m; the base axis is centred across it (edges at x = +-0.07)
+  carriage: 0.12          # measured, m; the robot's base along the rail, runs almost flush to each end
+  # An AprilTag (36h11, any id) lies flat on the table near each end of the rail, for `fetch`.
+  tag_inset: 0.045        # the s = 0 end's tag centre is this far inside the rail end, m (assumed
+                          # the same at both ends; it only shifts where s = 0 is)
+  tag_span: 0.70          # distance between the two tags along the rail, m. Measured by seeing both
+                          # from one spot (34.1 cm to the left, 35.8 cm to the right)
   s_min: 0.0              # usable travel (end stops), m
-  s_max: 0.80
+  s_max: 0.67             # length - carriage; trim if the base stops short of flush

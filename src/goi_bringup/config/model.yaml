@@ -34,7 +34,7 @@ contact:
 # Rail position filter (goi_model.rail_filter): state = (s, eta), eta = metres of base motion
 # per metre of commanded stroke (< 1: slip, servo compliance, carriage play).
 filter:
-  eta0: 0.8
+  eta0: 0.6               # measured: 0.50-0.63 over five runs of the continuous gait
   eta0_sigma: 0.3
   meas_sigma: 0.002       # m, AprilTag (median of 3 frames)
   stroke_sigma_frac: 0.15 # 1-sigma error of a stroke as a fraction of its length
@@ -47,9 +47,10 @@ filter:
 k210:
   width: 320              # QVGA, the usual K210 resolution
   height: 240
-  fx: 290.0               # ESTIMATE (~58 deg HFOV). Calibrate with a checkerboard
-  fy: 290.0
+  fx: 280.0               # fitted with the mount below from three views of a tag and a cube
+  fy: 280.0               # (agree to 2 mm). Still worth a checkerboard calibration
   cx: 160.0
   cy: 120.0
-  mount_xyz: [0.035, 0.0, -0.08]   # camera origin in the tool frame, m: 3.5 cm above, 8 cm back
+  mount_xyz: [-0.045, 0.0, -0.10]  # camera origin in the tool frame, m: on top of the gripper (tool -x
+                                   # is the top side when the arm points forward), 10 cm back
   mount_rpy_deg: [0.0, 0.0, -90.0] # optical axis along the approach direction

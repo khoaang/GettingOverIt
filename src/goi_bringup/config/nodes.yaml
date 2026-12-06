@@ -8,14 +8,16 @@ localization:
 
 locomotion:
   ros__parameters:
-    pad_r: 0.22           # m forward of the base where the pad (closed gripper) is planted. With
-                          # -60 deg pitch this works from 1 cm below to 5 cm above the desk, +-3 cm
-    pad_pitch: -60.0      # deg; gripper pitch during the stroke
-    desk_z: 0.0           # fingertip z that just touches the desk. MEASURE (tune per pad)
-    press: 0.005          # m below desk_z to press, for traction. Keep small: servos stall
-    lift: 0.04            # m above desk_z between strokes
-    stroke_max: 0.05      # m per stroke (the pad sweeps this far relative to the base)
-    stroke_ms: 1500
+    pad_r: 0.18           # m forward of the base where the pad (closed gripper) is planted
+    pad_pitch: -80.0      # deg; gripper pitch during the stroke
+    desk_z: -0.012        # commanded fingertip z at which the pad just touches the desk (the arm
+                          # sags ~5 mm at this reach, so the model's desk height is about -0.017)
+    press: 0.003          # m below desk_z to press, for traction. Servo error is the only force
+    lift: 0.02            # m above desk_z between strokes
+    stroke_max: 0.12      # m per stroke (the pad sweeps this far relative to the base)
+    stroke_ms: 400        # push duration. Measured with the wrist camera: 12 cm strokes at a 1.0 s
+                          # cycle (plant 130, push 380, lift 120, return 280 ms) gave 7 cm/s with
+                          # 60% of the sweep becoming travel; a 0.8 s cycle dropped to 46%
     settle_s: 0.5         # wait after parking before reading the position
     tolerance: 0.01       # m, default goal tolerance
     max_strokes: 40

@@ -35,7 +35,7 @@ from std_msgs.msg import Float64
 from goi_control.planning import rail_dir_in_base
 from goi_model.stroke import stroke_points
 
-PAD_GRIPPER = -0.03   # gripper closed on nothing: fingers together form the pad
+PAD_GRIPPER = 0.33    # fingers meet at about 19.5 deg (measured); together they form the pad
 
 
 class Locomotion(Node):

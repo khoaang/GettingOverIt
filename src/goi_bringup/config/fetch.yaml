@@ -1,0 +1,31 @@
+# Settings for `ros2 run goi_control fetch` (wrist camera only; no overhead camera needed).
+# Stroke geometry comes from nodes.yaml (locomotion), tag positions from rail.yaml.
+
+# K210 serial port. auto = the USB serial port that isn't the arm's (driver.yaml); both are CH340s
+# with the same id, so there is nothing else to tell them apart by.
+port: auto
+
+table_z: -0.017       # desk plane in the arm model, m (fingertip touching at ~20 cm reach)
+cube: 0.043           # cube edge, m
+grasp_z: 0.005        # commanded fingertip z for the grasp (the arm sags ~1 cm at 29 cm reach)
+
+# Continuous push gait, ms per phase. Measured: 12 cm strokes at this 1.0 s cycle gave 7 cm/s;
+# a 0.8 s cycle lost a quarter of the traction.
+gait:
+  plant: 130
+  push: 380
+  lift: 120
+  back: 280
+max_strokes: 4        # per burst
+tolerance: 0.02       # m; rail position error that's good enough (always confirmed by a tag)
+look_within: 0.12     # m; farther from the goal than this, don't stop to read a tag
+
+max_skew_deg: 20      # the gripper's approach must be this close to square with a face of the cube
+                      # (a grasp 15 deg off worked, 47 deg off closed on nothing)
+
+# Carrying: the gripper is the push pad, so the cube is set down before each move: `hop_y` to the
+# side and `hop_x` ahead, and the base then moves until it is that far the other way. hop_x has to
+# clear the arm's sweep, which runs along x = pad_r: the cube was hit at both 12 and 20 cm. With
+# these values the two grasps are 71 deg apart, so the second is 19 deg off square.
+hop_x: 0.245
+hop_y: 0.175

@@ -12,7 +12,7 @@ RAIL_YAML = os.path.join(os.path.dirname(__file__), '..', '..', 'goi_bringup', '
 
 @pytest.fixture
 def rail():
-    return Rail(RAIL_YAML)   # rail along desk +y, s in [0, 0.8]
+    return Rail(RAIL_YAML)   # rail along desk +y, s in [s_min, s_max] from rail.yaml
 
 
 def test_reachable_from_home(rail):

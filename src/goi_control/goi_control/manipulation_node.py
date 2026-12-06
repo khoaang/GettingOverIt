@@ -25,9 +25,9 @@ from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 
-GENTLE_CLOSE = -0.03   # an empty gripper ends up about here
-MISS_MARGIN = 0.05     # contact this close to GENTLE_CLOSE = nothing between the fingers
-SQUEEZE = 0.15         # rad past first contact, for grip
+GENTLE_CLOSE = 0.33    # an empty gripper ends up about here (fingers meet at ~0.34 rad, measured)
+MISS_MARGIN = 0.06     # contact this close to GENTLE_CLOSE = nothing between the fingers
+SQUEEZE = 0.12         # rad past first contact, for grip
 
 
 class Manipulation(Node):

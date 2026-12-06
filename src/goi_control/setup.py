@@ -23,6 +23,7 @@ setup(
             'single_stroke = goi_control.locomotion_node:single_stroke_main',
             'manipulation_node = goi_control.manipulation_node:main',
             'task_planner = goi_control.task_planner_node:main',
+            'fetch = goi_control.fetch:main',
         ],
     },
 )
