@@ -5,6 +5,7 @@ detectors that run on them. No ROS.
     img = cam.photo()         # BGR, 320x240, ~0.25 s
     find_tags(img)            # {id: (u, v)}  AprilTag 36h11 centres
     find_cube(img)            # pixels along the cube's bottom edges, or None
+    find_rod(img, box)        # ends and thickness of a pen-like thing in a detection box, or None
 
 The K210's own find_apriltags only runs below 64K pixels, where a 3 cm tag at 30 cm is too small,
 so it just takes the picture and everything else happens here. Pixels become table points with
@@ -33,7 +34,7 @@ sensor.skip_frames(time=1200)
 def shot(q):
     sensor.snapshot()
     b = sensor.snapshot().compress(quality=q).to_bytes()
-    print("@@LEN %d" % len(b))
+    print("@@LEN %d %d" % (len(b), sum(b) & 65535))
     UART.repl_uart().write(b)
 '''
 
@@ -77,8 +78,8 @@ class WristCam:
         return data
 
     def photo(self, quality=80):
-        """One picture: a length line, then that many bytes of JPEG. A short or cut-off one (no
-        end marker; about 1 in 50) is asked for again."""
+        """One picture: a line with its length and checksum, then that many bytes of JPEG. One
+        that arrives short or damaged (about 1 in 50) is asked for again."""
         for _ in range(3):
             self.ser.reset_input_buffer()
             self.ser.write(b'shot(%d)\r' % quality)
@@ -86,11 +87,11 @@ class WristCam:
             end = time.time() + 2.0
             while b'\n' not in data and time.time() < end:
                 data += self.ser.read(64)
-            size, _, jpeg = data.partition(b'\n')
-            size = int(size) if size.strip().isdigit() else 0
+            head, _, jpeg = data.partition(b'\n')
+            size, check = (int(v) for v in head.split()) if len(head.split()) == 2 else (0, 0)
             while len(jpeg) < size and time.time() < end:
                 jpeg += self.ser.read(size - len(jpeg))
-            if size and jpeg[size - 2:size] == b'\xff\xd9':
+            if size and len(jpeg) >= size and sum(jpeg[:size]) & 65535 == check:
                 img = cv2.imdecode(np.frombuffer(jpeg[:size], np.uint8), cv2.IMREAD_COLOR)
                 if img is not None:
                     return img
@@ -156,3 +157,35 @@ def find_cube(img, min_area=300):
     ys, xs = np.where(labels == i)
     # Skip the outermost columns: there the lowest pixel is on a vertical edge, above the table.
     return [(float(c), float(ys[xs == c].max())) for c in range(x + 3, x + w - 3, 2)]
+
+
+def find_rod(img, box, pad=6):
+    """(end, end, thickness), in pixels, of something long and thin (a pen) inside a detection
+    box, or None.
+
+    Whatever in the box differs from the desk around its border is taken to be the thing; its
+    ends are the extremes along the best line through those pixels. Needs a close view: from
+    40 cm a clear pen is too faint to separate from the wood."""
+    height, width = img.shape[:2]
+    x1, y1 = max(0, int(box[0]) - pad), max(0, int(box[1]) - pad)
+    x2, y2 = min(width, int(box[2]) + pad), min(height, int(box[3]) + pad)
+    lab = cv2.cvtColor(cv2.GaussianBlur(img[y1:y2, x1:x2], (3, 3), 0), cv2.COLOR_BGR2LAB).astype(np.float32)
+    border = np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]])
+    desk = np.median(border, axis=0)
+    spread = np.median(np.abs(border - desk), axis=0) + 2
+    mask = ((np.abs(lab - desk) / spread).max(axis=2) > 4).astype(np.uint8) * 255
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(mask)
+    keep = [i for i in range(1, n) if stats[i][4] >= 25]       # the barrel and the cap may be separate
+    if not keep:
+        return None
+    ys, xs = np.where(np.isin(labels, keep))
+    pts = np.stack([xs, ys], 1).astype(np.float32)
+    centre = pts.mean(0)
+    along = np.linalg.svd(pts - centre)[2][0]
+    t = (pts - centre) @ along
+    if np.ptp(t) < 3 * np.ptp((pts - centre) @ [-along[1], along[0]]):
+        return None     # not long and thin: a blob, or the box holds something else as well
+    first, last = centre + along * t.min() + (x1, y1), centre + along * t.max() + (x1, y1)
+    thickness = len(pts) / float(np.ptp(t))     # its area over its length
+    return (float(first[0]), float(first[1])), (float(last[0]), float(last[1])), thickness
