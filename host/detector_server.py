@@ -12,6 +12,8 @@ GET  /detect[?conf=0.15]   detections in the latest frame: label, confidence, bo
 GET  /detect.jpg           the frame with the detections drawn
 GET  /classes              current vocabulary
 POST /classes              {"classes": ["lime", "coffee mug", ...]} to change it
+POST /detect?classes=pen,bowl[&conf=0.05&imgsz=640]   detections in the JPEG sent as the body
+                           (the wrist camera's photos, from goi_control fetch)
 """
 import json
 import os
@@ -81,10 +83,13 @@ class Detector:
         data = urllib.request.urlopen(FRAME_URL, timeout=3).read()
         return cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
 
-    def detect(self, img, conf=0.15):
+    def detect(self, img, conf=0.15, imgsz=IMGSZ, classes=None):
         t0 = time.time()
         with self.lock:
-            res = self.model.predict(img, imgsz=IMGSZ, conf=conf, verbose=False)[0]
+            if classes and list(classes) != self.classes:
+                self.model.set_classes(list(classes))
+                self.classes = list(classes)
+            res = self.model.predict(img, imgsz=imgsz, conf=conf, verbose=False)[0]
             names = self.classes
         out = []
         for box, c, k in zip(res.boxes.xyxy.tolist(), res.boxes.conf.tolist(), res.boxes.cls.tolist()):
@@ -145,10 +150,20 @@ def make_handler(det):
                 self.reply(503, {'error': f'no camera frame ({e}); is camera_node running?'})
 
         def do_POST(self):
-            if urlparse(self.path).path != '/classes':
+            url = urlparse(self.path)
+            data = self.rfile.read(int(self.headers.get('Content-Length') or 0))
+            if url.path == '/detect':
+                q = parse_qs(url.query)
+                img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+                if img is None:
+                    return self.reply(400, {'error': 'body must be a JPEG or PNG'})
+                classes = [c for c in q.get('classes', [''])[0].split(',') if c]
+                return self.reply(200, det.detect(img, float(q.get('conf', ['0.05'])[0]),
+                                                  int(q.get('imgsz', ['640'])[0]), classes))
+            if url.path != '/classes':
                 return self.reply(404, {'error': 'unknown path'})
             try:
-                body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')
+                body = json.loads(data or b'{}')
                 classes = [str(c) for c in body['classes']]
             except (ValueError, KeyError, TypeError):
                 return self.reply(400, {'error': 'body must be {"classes": [...]}'})

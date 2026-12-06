@@ -24,12 +24,11 @@ OpenCV for AprilTag detection, YOLO for object detection, NumPy for numerical co
 | Package | Nodes / modules |
 |---|---|
 | `arm_driver` | `driver_node`: subscribes to `/joint_command` and `/gripper_cmd`, publishes `/joint_states`. `kinematics`, `reachability`, `arm` (motion helpers) |
-| `goi_perception` | `camera_node`, `localization_node` (publishes `/base_pose`, `/rail_position`, desk→base transform), `perception_node` (publishes `/object_poses`), `calibrate` |
-| `goi_control` | `locomotion_node` (action `move_base`: repeats push strokes until \|x_b − x_target\| < ε), `manipulation_node` (actions `pick`, `place`), `task_planner` (action `transport`: reachability check, then reposition, pick, place) |
-| `goi_model` | system model, no ROS (see `docs/ARCHITECTURE.md`): PoE kinematics on the rail, push-stroke statics (`stroke_check`), rail EKF and simulator (`rail_sim`), K210 eye-in-hand camera and hand-eye calibration, push-stroke geometry, Rerun playback (`viz`) |
+| `goi_perception` | `camera_node`, `localization_node` (publishes `/base_pose`, `/rail_position`, desk→base transform), `perception_node` (publishes `/object_poses`), `calibrate`, `wrist_cam` (end-effector camera: photos, AprilTags, object outline) |
+| `goi_control` | `locomotion_node` (action `move_base`: repeats push strokes until \|x_b − x_target\| < ε), `manipulation_node` (actions `pick`, `place`), `task_planner` (action `transport`: reachability check, then reposition, pick, place), `fetch` (the same task as one script, using only the end-effector camera) |
 | `goi_interfaces` | messages and actions |
 | `goi_bringup` | `config/` (driver, camera, rail, node parameters), `launch/robot.launch.py` |
-| `host/` | `detector_server.py`: YOLO-World, HTTP on port 8091. `viz.sh`: 3D playback (`goi_model.viz`) |
+| `host/` | `detector_server.py`: YOLO-World, HTTP on port 8091 (also takes end-effector photos). |
 | `firmware/` | ESP32 firmware for the LeArm board (see `firmware/README.md`) |
 | `tags/` | AprilTag 36h11 labels |
 
@@ -39,7 +38,7 @@ Push-stroke primitive (`locomotion_node`):
 3. Sweep the pad backward relative to the base. Because the pad stays planted, the base slides
    forward instead.
 4. Lift the pad and return to the start pose.
-5. Measure the base's new position with the overhead camera and decide whether another stroke
+5. Measure the base's new position with the camera and decide whether another stroke
    is needed.
 
 ## Setup
@@ -60,7 +59,7 @@ uv pip install --python host/.venv/bin/python ultralytics "git+https://github.co
 ```
 
 Before first use: set the serial port in `config/driver.yaml`, measure the rail in
-`config/rail.yaml` (and the physical estimates in `config/model.yaml`), run `ros2 run goi_perception calibrate` with the carriage at the start of the
+`config/rail.yaml`, run `ros2 run goi_perception calibrate` with the carriage at the start of the
 rail, and tune `desk_z` / `press` in `config/nodes.yaml`.
 
 ## Running
@@ -73,21 +72,18 @@ host/.venv/bin/python host/detector_server.py
 Camera view: http://localhost:8080. Opening the serial port resets the board and the arm moves
 to its home pose.
 
+With only the end-effector camera (K210 on a USB-A port, an AprilTag flat on the desk at each end
+of the rail, driver and detector running):
+```
+ros2 run goi_control fetch --where                    # rail position from the end tags
+ros2 run goi_control fetch --place 0.20 0.45          # pick up the cube, place it at desk (x, y)
+ros2 run goi_control fetch --pick pen --into bowl     # objects found by name
+```
+
 ```
 ros2 run goi_control single_stroke --dist 0.03 [--dry-run]
 ros2 action send_goal --feedback /move_base goi_interfaces/action/MoveBase "{target: 0.30}"
 ros2 action send_goal --feedback /pick goi_interfaces/action/Pick "{target: {x: 0.20, y: 0.05, z: 0.02}}"
 ros2 action send_goal --feedback /transport goi_interfaces/action/Transport "{label: 'lime', place: {x: 0.20, y: 0.45, z: 0.0}}"
 ros2 topic pub --once /motion_stop std_msgs/msg/Empty
-```
-
-Offline checks (no hardware):
-```
-ros2 run goi_model stroke_check [--pad-r 0.25 --pitch -50 --rail-force 2.0]
-ros2 run goi_model rail_sim --eta 0.6 --target 0.4
-```
-
-3D playback of a simulated move_base in the Rerun viewer (host, no ROS, needs `uv`):
-```
-host/viz.sh --target 0.3 --eta 0.6
 ```

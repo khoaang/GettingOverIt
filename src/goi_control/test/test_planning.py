@@ -4,8 +4,7 @@ import numpy as np
 import pytest
 from goi_perception.rail import Rail
 
-from goi_control.planning import rail_dir_in_base, rail_target_for, reach_from
-from goi_model.stroke import stroke_points
+from goi_control.planning import rail_dir_in_base, rail_target_for, reach_from, stroke_points
 
 RAIL_YAML = os.path.join(os.path.dirname(__file__), '..', '..', 'goi_bringup', 'config', 'rail.yaml')
 

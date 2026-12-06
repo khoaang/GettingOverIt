@@ -10,3 +10,4 @@ calibration/
 *.bak
 .pytest_cache/
 *.rrd
+weights/

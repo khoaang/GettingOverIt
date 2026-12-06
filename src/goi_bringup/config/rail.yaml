@@ -18,5 +18,5 @@ rail:
                           # the same at both ends; it only shifts where s = 0 is)
   tag_span: 0.70          # distance between the two tags along the rail, m. Measured by seeing both
                           # from one spot (34.1 cm to the left, 35.8 cm to the right)
-  s_min: 0.0              # usable travel (end stops), m
-  s_max: 0.67             # length - carriage; trim if the base stops short of flush
+  s_min: 0.10             # usable travel, m. The right end stop is at about s = 0.065 by the tags, and
+  s_max: 0.67             # the base stays a few cm clear of both stops

@@ -5,9 +5,20 @@
 # with the same id, so there is nothing else to tell them apart by.
 port: auto
 
+# End-effector camera (K210, 320x240): focal length and centre in pixels, and where it sits on the
+# gripper, m. Fitted by hand to three views of a tag and a cube.
+camera: {fx: 280.0, cx: 160.0, cy: 120.0, up: 0.045, back: 0.10}
+
 table_z: -0.017       # desk plane in the arm model, m (fingertip touching at ~20 cm reach)
 cube: 0.043           # cube edge, m
-grasp_z: 0.005        # commanded fingertip z for the grasp (the arm sags ~1 cm at 29 cm reach)
+grasp_z: 0.005        # commanded fingertip z to grasp the cube (the arm sags ~1 cm at 29 cm reach)
+rod_z: -0.014         # the same for a pen lying on the desk: fingertips pressing lightly on it
+
+# Anything but the cube is found by name with host/detector_server.py (YOLO-World).
+detector_url: http://localhost:8091/detect
+detector_conf: 0.03   # a clear pen scores 0.1-0.35 in a 320x240 picture, and nothing at its edge
+container_h: 0.06     # height of a bowl's rim, m: its box in the picture is the rim, not the base
+drop_from: 0.14       # fingertip height above the desk when letting go over a container, m
 
 # Continuous push gait, ms per phase. Measured: 12 cm strokes at this 1.0 s cycle gave 7 cm/s;
 # a 0.8 s cycle lost a quarter of the traction.
@@ -16,16 +27,14 @@ gait:
   push: 380
   lift: 120
   back: 280
-max_strokes: 4        # per burst
+eta: 0.6              # base travel per metre of stroke to start from (0.46-0.63 measured)
+max_strokes: 6        # per burst
 tolerance: 0.02       # m; rail position error that's good enough (always confirmed by a tag)
 look_within: 0.12     # m; farther from the goal than this, don't stop to read a tag
 
-max_skew_deg: 20      # the gripper's approach must be this close to square with a face of the cube
-                      # (a grasp 15 deg off worked, 47 deg off closed on nothing)
-
-# Carrying: the gripper is the push pad, so the cube is set down before each move: `hop_y` to the
-# side and `hop_x` ahead, and the base then moves until it is that far the other way. hop_x has to
-# clear the arm's sweep, which runs along x = pad_r: the cube was hit at both 12 and 20 cm. With
-# these values the two grasps are 71 deg apart, so the second is 19 deg off square.
+# Carrying: the gripper is the push pad, so the object is set down before each move: `hop_y` to
+# the side and `hop_x` ahead, and the base then moves 2 * hop_y so it is that far the other way (a
+# pen, which has to stay lined up with the arm, goes half as far each time). hop_x has to clear the
+# arm's sweep, which runs along x = pad_r: the cube was hit at both 12 and 20 cm.
 hop_x: 0.245
 hop_y: 0.175
