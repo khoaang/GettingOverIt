@@ -38,16 +38,13 @@ import rclpy
 from arm_driver import kinematics as k
 from arm_driver.arm import GRIPPER_OPEN, Abort, Arm, duration, polar, solve
 from arm_driver.reachability import ik_fenced, reachable
-from goi_model import config
-from goi_model.k210 import K210Camera
-from goi_model.learm import ARM_JOINTS, LeArmOnRail
-from goi_model.stroke import stroke_points
+from goi_perception import config
 from goi_perception.rail import Rail, base_to_desk, desk_to_base
-from goi_perception.wrist_cam import WristCam, find_cube, find_rod, find_tags
+from goi_perception.wrist_cam import Eye, WristCam, find_cube, find_rod, find_tags
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 from goi_control.locomotion_node import PAD_GRIPPER
-from goi_control.planning import rail_dir_in_base, rail_target_for
+from goi_control.planning import rail_dir_in_base, rail_target_for, stroke_points
 
 D = math.radians
 # Camera poses as fingertip (r, z, pitch). NEAR sees the table 14-40 cm ahead, FAR from 27 cm out.
@@ -225,7 +222,7 @@ class Cube:
         edge = find_cube(img)
         if edge is None:
             return None
-        centre, turn = cube_pose([f.on_table(uv, q) for uv in edge], f.eye.pose(q)[:2, 3], self.size)
+        centre, turn = cube_pose([f.on_table(uv, q) for uv in edge], f.eye.frame(q)[0][:2], self.size)
         return float(centre[0]), float(centre[1]), turn
 
 
@@ -260,12 +257,11 @@ class Fetch:
         self.arm.wait_for_joints()      # the driver holds the arm's port, so the other one is the K210
         self.cfg = config.load('fetch.yaml')
         self.loco = config.load('nodes.yaml')['locomotion']['ros__parameters']
-        self.eta = float(config.load('model.yaml')['filter']['eta0'])
+        self.eta = float(self.cfg['eta'])
         self.rail = Rail()
         self.rail_cfg = config.load('rail.yaml')['rail']
         self.tag_x = 0.20       # how far in front of the rail the tags are; updated when one is seen
-        self.model = LeArmOnRail()
-        self.eye = K210Camera(self.model)
+        self.eye = Eye(**self.cfg['camera'])
         self.cam = WristCam(k210_port(self.cfg['port']))
         self.item = Cube(self.cfg) if item == 'cube' else Rod(item, self.cfg)
         self.log = node.get_logger().info
@@ -274,7 +270,8 @@ class Fetch:
 
     # --- seeing -----------------------------------------------------------
     def look(self, pose, yaw):
-        """Point the camera and take a picture. (image, q) or None if the pose is out of reach."""
+        """Point the camera and take a picture. (image, joint angles) or None if the pose is out of
+        reach."""
         r, z, pitch = pose
         j = solve(r * math.cos(yaw), r * math.sin(yaw), z, pitch)
         if j is None:
@@ -284,13 +281,11 @@ class Fetch:
         swing = max(abs(j[n] - self.arm.joints[n]) for n in j)
         self.arm.move(int(300 + 500 * swing), **j)
         self.arm.wait(0.25)                 # let it stop shaking
-        # The camera sits behind the wrist roll joint, so its pose doesn't include the roll.
-        q = self.model.q(**{n: self.arm.joints[n] for n in ARM_JOINTS if n != 'wrist_roll'})
-        return self.cam.photo(), q
+        return self.cam.photo(), dict(self.arm.joints)
 
     def on_table(self, uv, q, height=0.0):
         """Pixel -> base-frame xy on the table, or on a level plane `height` above it."""
-        return self.eye.pixel_to_desk(q, uv, z=self.cfg['table_z'] + height)[:2]
+        return self.eye.on_plane(uv, q, self.cfg['table_z'] + height)
 
     def detect(self, img, labels):
         """Detections of `labels` in a picture, best first: [{'label', 'conf', 'box', 'center'}]."""

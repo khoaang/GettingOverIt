@@ -1,21 +1,23 @@
-"""The K210 (WonderMV) on the wrist as a camera: photos over its USB serial port, and the two
-detectors that run on them. No ROS.
+"""The K210 (WonderMV) on the wrist as a camera: photos over its USB serial port, where a pixel
+lands on the desk, and the detectors that run on the photos. No ROS.
 
     cam = WristCam(port)      # opens the port (this reboots the K210) and stops its demo
     img = cam.photo()         # BGR, 320x240, ~0.25 s
     find_tags(img)            # {id: (u, v)}  AprilTag 36h11 centres
     find_cube(img)            # pixels along the cube's bottom edges, or None
     find_rod(img, box)        # ends and thickness of a pen-like thing in a detection box, or None
+    Eye(...).on_plane(uv, joints, z)   # pixel -> base-frame xy on the plane at height z
 
 The K210's own find_apriltags only runs below 64K pixels, where a 3 cm tag at 30 cm is too small,
-so it just takes the picture and everything else happens here. Pixels become table points with
-goi_model.k210.K210Camera.pixel_to_desk.
+so it just takes the picture and everything else happens here.
 """
+import math
 import time
 
 import cv2
 import numpy as np
 import serial
+from arm_driver import kinematics as k
 
 BAUD = 1500000      # the prompt starts at 115200, where a picture takes 1.4 s; here it's 0.25 s
 
@@ -100,6 +102,33 @@ class WristCam:
 
     def close(self):
         self.ser.close()
+
+
+class Eye:
+    """Where the camera is. It sits on top of the gripper, `up` m above the line of the fingers and
+    `back` m behind the fingertips, looking along them. The wrist roll joint is in front of it, so
+    rolling the wrist doesn't turn it. fx is in pixels; the picture's centre is (cx, cy)."""
+
+    def __init__(self, fx, cx, cy, up, back):
+        self.fx, self.cx, self.cy, self.up, self.back = fx, cx, cy, up, back
+
+    def frame(self, joints):
+        """(origin, right, down, ahead) of the camera in the base frame: where it is, and the
+        directions of the picture's x and y axes and of its line of sight."""
+        x, y, z, pitch = k.fk(*(joints[n] for n in k.IK_JOINTS))
+        yaw = joints['base']
+        ahead = np.array([math.cos(pitch) * math.cos(yaw), math.cos(pitch) * math.sin(yaw), math.sin(pitch)])
+        top = np.array([-math.sin(pitch) * math.cos(yaw), -math.sin(pitch) * math.sin(yaw), math.cos(pitch)])
+        right = np.array([math.sin(yaw), -math.cos(yaw), 0.0])
+        return np.array([x, y, z]) - self.back * ahead + self.up * top, right, -top, ahead
+
+    def on_plane(self, uv, joints, z):
+        """Pixel -> base-frame (x, y) where its ray meets the level plane at height z, or None if
+        it points above the horizon."""
+        origin, right, down, ahead = self.frame(joints)
+        ray = ahead + (uv[0] - self.cx) / self.fx * right + (uv[1] - self.cy) / self.fx * down
+        t = (z - origin[2]) / ray[2] if abs(ray[2]) > 1e-9 else -1.0
+        return (origin + t * ray)[:2] if t > 0 else None
 
 
 def _detect(gray, dictionary, tuned):

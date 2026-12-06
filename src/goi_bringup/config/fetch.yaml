@@ -5,6 +5,10 @@
 # with the same id, so there is nothing else to tell them apart by.
 port: auto
 
+# End-effector camera (K210, 320x240): focal length and centre in pixels, and where it sits on the
+# gripper, m. Fitted by hand to three views of a tag and a cube.
+camera: {fx: 280.0, cx: 160.0, cy: 120.0, up: 0.045, back: 0.10}
+
 table_z: -0.017       # desk plane in the arm model, m (fingertip touching at ~20 cm reach)
 cube: 0.043           # cube edge, m
 grasp_z: 0.005        # commanded fingertip z to grasp the cube (the arm sags ~1 cm at 29 cm reach)
@@ -23,6 +27,7 @@ gait:
   push: 380
   lift: 120
   back: 280
+eta: 0.6              # base travel per metre of stroke to start from (0.46-0.63 measured)
 max_strokes: 6        # per burst
 tolerance: 0.02       # m; rail position error that's good enough (always confirmed by a tag)
 look_within: 0.12     # m; farther from the goal than this, don't stop to read a tag
