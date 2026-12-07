@@ -39,6 +39,7 @@ typedef enum
 	APP_TRAJ_START,    //run the loaded trajectory (interpolated on board at 50 Hz)
 	APP_JOINT_VEL,     //vel1..vel6 (i16, units/s) -- stops 300 ms after the last one
 	APP_MOTION_STOP,   //stop trajectory / velocity motion where it is
+	APP_DISTANCE_READ, //ultrasonic distance (mm, u16) from the I2C sensor; 0xFFFF if it doesn't answer
 	
 	APP_ACTION_DOWNLOAD = 25, //Download action group (动作组下载)
 	APP_FUNC_NULL

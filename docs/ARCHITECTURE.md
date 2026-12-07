@@ -1,44 +1,50 @@
 # Architecture
 
-Running instructions are in `README.md`.
-
 ## Hardware
 
-- LeArm AI, ESP32 board, 6 bus servos at 115200. Hiwonder lists LX-225 x2 + HTS-25L x3 (25 kg.cm
-  stall) and HTS-16H x1 (16 kg.cm); which joint has which is unconfirmed. Servos report position,
-  voltage and temperature, not load.
-- Passive linear rail along the desk edge, base on the carriage.
-- Overhead webcam: no longer used. The nodes written for it (`camera_node`, `localization_node`,
-  `perception_node`, `calibrate`) are still in `goi_perception`.
-- K210 (WonderMV) on the wrist, on its own USB serial (USB-A port or a hub). Used as the
-  end-effector camera by `fetch`. WonderEcho voice module, not connected in software yet.
+- Hiwonder LeArm AI arm: bus servos on an ESP32 board. Our firmware is Hiwonder's PC control
+  program with on-board trajectory playback and the ultrasonic sensor added (`firmware/`).
+- Passive linear rail along the desk edge, with the arm's base on the carriage. The rail is open
+  in the middle (a 10 cm channel) with a crossbar across it.
+- Hiwonder ultrasonic sensor on the base, looking along the rail.
+- Hiwonder K210 (WonderMV) camera on the wrist.
 
 ## Frames
 
-- desk: fixed, = base frame at calibration with the carriage at s = 0. x forward, y left, z up.
-- base: arm frame on the carriage. base_pose = (x, y, yaw) in desk.
-- camera (K210): on top of the gripper, 4.5 cm above the line of the fingers and 10 cm behind the
-  fingertips, looking along them. It sits behind the wrist roll joint (`wrist_cam.Eye`).
+- desk: fixed, the base frame with the carriage at rail position 0. x forward, y left, z up.
+- base: moves with the carriage, along desk y.
 
-## Fetch
+## Localization
 
-`goi_control/fetch.py` runs the whole task with only the end-effector camera. `wrist_cam` takes
-320x240 photos from the K210 over serial (about 0.25 s each) and the detection runs on the PC.
+The ultrasonic sensor measures the distance to the end of the rail. That gives the rail position.
+We read it after every set of push strokes.
 
-- Localization: an AprilTag at each end of the rail. The base is always between them, so one
-  sighting gives the rail position. Between sightings we use stroke odometry (eta x stroke).
-- Perception: the cube by color, other objects by name with YOLO-World. Pixels are projected onto
-  the desk plane, so objects are located in the base frame from wherever the arm is.
-- Locomotion: continuous push gait (plant, push, lift, return as one trajectory). 12 cm strokes at
-  a 1.0 s cycle gave about 7 cm/s with eta around 0.6.
-- Manipulation: the base moves to where the object is roughly lined up with the gripper and the
-  wrist rolls the rest. The grip is set from the object's width in the photo.
-- Transport: the gripper is also the push pad, so the object is set down toward the goal, the
-  base moves past it, and it is picked up again.
+## Perception
 
-## TODO
+The wrist camera takes a photo and YOLO-World finds the pen or the bowl by name. We project each
+pixel onto the desk using the camera model and the arm's forward kinematics (Labs 3 and 6), so we
+can locate objects in the base frame from wherever the arm is. For the pen we also fit a line to
+get its direction and width.
 
-- `fetch`: carrying a pen over more than one hop does not work yet (it has to be gripped near its
-  middle); pen detection is unreliable at 320x240.
-- `task_planner` moves the base while holding the object. It needs the set-down step from `fetch`.
-- The continuous gait in `locomotion_node`.
+## Push stroke
+
+1. Close the gripper into a pad and move it above the rail's channel, beside the base.
+2. Lower the pad until it presses into the desk.
+3. Sweep the pad along the rail. The pad stays planted, so the base slides the other way.
+4. Lift the pad and return to the start pose.
+5. Measure the new rail position and decide whether another stroke is needed.
+
+## Planning
+
+- Reachability: we solve inverse kinematics for every grasp before anything moves (Lab 5).
+- Manipulability: we avoid poses near full extension, using Yoshikawa's measure sqrt(det(J J^T))
+  (Lab 7). For our arm det J = r L2 L3 sin(elbow), and we use the elbow factor |sin(elbow)|.
+- Transport: if the bowl is out of reach, we set the pen down part of the way, move the base, and
+  pick the pen up again. Each spot and rail position is scored by base travel, manipulability,
+  and how much is left to do from there.
+- Grasp: the base lines up roughly with the pen and the wrist rolls the rest.
+
+## Motion
+
+Every motion is timed by how far its busiest joint turns, so the arm moves at the same speed
+everywhere. The board plays trajectories back with spline interpolation (Lab 7).

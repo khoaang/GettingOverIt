@@ -15,14 +15,6 @@ setup(
     tests_require=['pytest'],
     maintainer='EECS 106A team',
     maintainer_email='khoan@berkeley.edu',
-    description='Overhead camera, AprilTag localization along the rail, object perception, calibration',
+    description='Wrist camera (K210), object finding in its photos, rail geometry',
     license='MIT',
-    entry_points={
-        'console_scripts': [
-            'camera_node = goi_perception.camera_node:main',
-            'localization_node = goi_perception.localization_node:main',
-            'perception_node = goi_perception.perception_node:main',
-            'calibrate = goi_perception.calibrate:main',
-        ],
-    },
 )

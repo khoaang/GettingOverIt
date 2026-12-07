@@ -1,5 +1,6 @@
 #include "PC_BLE_CTL.hpp"
 #include "string.h"
+#include <Wire.h>
 #include "./../../Config.h"
 
 #define SERIAL_PC_BLE Serial
@@ -170,6 +171,22 @@ void PC_BLE_CTL::init(int pc_ble_flag)
   pose.y = 0;
   pose.z = 2;
   pose.pitch = -30;
+  Wire.begin(IIC_SDA, IIC_SCL);   // the ultrasonic sensor's 4-pin port
+  Wire.setTimeOut(20);
+}
+
+/* Hiwonder ultrasonic module: I2C address 0x77, distance in mm in registers 0 (low) and 1 (high).
+   Takes about a millisecond and doesn't touch the servo bus, so it is safe while a trajectory runs. */
+static uint16_t distance_mm()
+{
+  Wire.beginTransmission(0x77);
+  Wire.write(0);
+  if (Wire.endTransmission() != 0 || Wire.requestFrom(0x77, 2) != 2)
+  {
+    return 0xFFFF;
+  }
+  uint16_t lo = Wire.read();
+  return lo | (Wire.read() << 8);
 }
 
 /* header header len cmd count time [id duty] */
@@ -365,6 +382,16 @@ void PC_BLE_CTL::PC_BLE_Task(LeArm_t* robot,Led_t* led,Buzzer_t* buzzer)
       case APP_MOTION_STOP:{
         traj_active = false;
         vel_until = 0;
+        status = APP_FUNC_NULL;
+      }break;
+
+      case APP_DISTANCE_READ:{
+        uint16_t mm = distance_mm();
+        send_data[0] = APP_DISTANCE_READ;
+        send_data[1] = mm & 0xFF;
+        send_data[2] = (mm >> 8) & 0xFF;
+        packet_transmit(send_data, 3);
+        memset(send_data, 0, sizeof(send_data));
         status = APP_FUNC_NULL;
       }break;
 

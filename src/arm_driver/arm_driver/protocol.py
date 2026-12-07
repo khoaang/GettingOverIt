@@ -24,6 +24,7 @@ CMD_TRAJ_APPEND = 16    # count, [dt_ms u16, pos u16 x 6 (servo id 1..6)] ...
 CMD_TRAJ_START = 17     # run it; the board interpolates at 50 Hz
 CMD_JOINT_VEL = 18      # vel i16 x 6 (units/s); stops 300 ms after the last one
 CMD_MOTION_STOP = 19
+CMD_DISTANCE_READ = 20  # ultrasonic distance, mm u16 (0xFFFF: no sensor)
 TRAJ_POINTS_PER_PACKET = 17
 TRAJ_MAX_POINTS = 127   # board buffer holds 128 including the start point
 
@@ -33,7 +34,8 @@ RAD_PER_UNIT = math.radians(240.0) / 1000.0
 
 # Limits enforced by the stock firmware (LeArm_t::knot_run).
 GRIPPER_ID = 1
-POS_LIMITS = {GRIPPER_ID: (200, 700)}
+BASE_ID = 6
+POS_LIMITS = {GRIPPER_ID: (200, 700), BASE_ID: (117, 883)}   # base: a little past +-90 deg (our firmware)
 DEFAULT_POS_LIMITS = (125, 875)
 
 
@@ -103,6 +105,18 @@ def motion_stop():
 
 def version_query():
     return build_packet(CMD_VERSION_QUERY)
+
+
+def distance_read():
+    return build_packet(CMD_DISTANCE_READ)
+
+
+def parse_distance(params):
+    """Distance in metres, or None if the sensor didn't answer."""
+    if len(params) < 2:
+        return None
+    mm = params[0] | (params[1] << 8)
+    return None if mm == 0xFFFF else mm / 1000.0
 
 
 def servos_reset():

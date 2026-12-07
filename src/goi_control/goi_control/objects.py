@@ -1,0 +1,129 @@
+"""The things fetch can pick up, and the geometry of closing the gripper on them. No ROS.
+
+    Cube(cfg).see(fetch, img, joints)    # (x, y, turn) in the base frame, or None
+    Rod('pen', cfg).see(...)             # the same, found by name with the detector
+    roll_for(skew(approach, turn, period), pitch, max_tilt)   # wrist roll to square the fingers
+    grip_for(width, squeeze)             # gripper command, and the angle that means "holding"
+"""
+import math
+
+import numpy as np
+from goi_perception.wrist_cam import find_cube, find_rod
+
+HALF_OPEN = 0.03        # fingertip to gripper centreline with the gripper open, m
+# Gap between the fingertips = 2 FINGER sin(SHUT - gripper angle). Fitted to the gripper open
+# (7.1 cm at -1.26 rad) and stopped on the 4.3 cm cube (0.02 rad); it then puts an 8 mm pen at
+# 0.52 rad, where the gripper did stop on one.
+FINGER, SHUT = 0.0374, 0.63
+
+
+class Cube:
+    """The foam cube: found by colour. Looks the same every quarter turn."""
+    name, period = 'cube', math.pi / 2
+
+    def __init__(self, cfg):
+        self.size = cfg['cube']
+        self.grasp_z, self.max_tilt = cfg['grasp_z'], 0.015
+        self.max_skew = math.radians(45)        # left askew after the wrist rolls (see askew)
+        self.width, self.squeeze = self.size, 0.15      # foam: not too hard
+
+    def see(self, fetch, img, q):
+        edge = find_cube(img)
+        if edge is None:
+            return None
+        centre, turn = cube_pose([fetch.on_table(uv, q) for uv in edge], fetch.eye.frame(q)[0][:2], self.size)
+        return float(centre[0]), float(centre[1]), turn
+
+
+class Rod:
+    """Something long and thin lying on the desk (a pen), found by name. Looks the same every half
+    turn. It is too low for the wrist to roll far, so the base has to line up with it more closely,
+    and too thin to hold the fingers far apart."""
+    period = math.pi
+
+    def __init__(self, name, cfg):
+        self.name = name
+        self.grasp_z, self.max_tilt = cfg['rod_z'], 0.004
+        self.max_skew = math.radians(30)        # closing fingers pull a pen this far square
+        self.width, self.squeeze = 0.008, 0.25  # width is measured in each picture; hard, so grip it hard
+
+    def see(self, fetch, img, q):
+        boxes = fetch.detect(img, [self.name])
+        ends = find_rod(img, boxes[0]['box']) if boxes else None
+        if ends is None:
+            return None
+        a, b = (fetch.on_table(uv, q) for uv in ends[:2])
+        if a is None or b is None:
+            return None
+        # Thickness in metres, by the scale of its length. The mask takes in some shadow, so one
+        # pen read 3-20 mm; at 20 mm the gripper stopped where a miss would, so keep it to a pen's.
+        width = ends[2] * np.linalg.norm(b - a) / math.hypot(*np.subtract(ends[1], ends[0]))
+        self.width = min(0.012, max(0.006, width))
+        return float((a + b)[0] / 2), float((a + b)[1] / 2), math.atan2(*(b - a)[::-1]) % math.pi
+
+
+def cube_pose(edge, eye, size):
+    """(centre xy, turn) of the cube's footprint from points along its visible bottom edges (table
+    xy, in order across the picture) and the camera position.
+
+    The two ends are corners of the square, so the centre is size/sqrt(2) from each: beyond the
+    line between them by half a width when they are adjacent corners (one edge in view, seen
+    face-on) and on it when they are opposite corners (two edges in view, seen corner-on).
+    turn is the direction of an edge, in [0, pi/2)."""
+    pts, eye = np.asarray(edge, float), np.asarray(eye, float)
+    a, b = pts[0], pts[-1]
+    mid, half = (a + b) / 2, np.linalg.norm(b - a) / 2
+    normal = np.array([-(b - a)[1], (b - a)[0]]) / (2 * half)
+    if np.dot(normal, mid - eye) < 0:
+        normal = -normal
+    centre = mid + normal * math.sqrt(max(0.0, size ** 2 / 2 - half ** 2))
+    off = (pts - a) @ normal                    # how far each point is from the line a-b
+    i = int(np.argmax(np.abs(off)))
+    run = pts
+    if abs(off[i]) > 0.25 * size:               # there is a corner between them: use the longer edge
+        run = max(pts[:i + 1], pts[i:], key=lambda e: np.linalg.norm(e[-1] - e[0]))
+    along = np.linalg.svd(run - run.mean(0))[2][0]      # direction of the best line through it
+    return centre, math.atan2(along[1], along[0]) % (math.pi / 2)
+
+
+def skew(approach, turn, period=math.pi / 2):
+    """Signed angle from the object's nearest face (or axis) to the gripper's approach direction,
+    rad. period: how far the object turns before it looks the same (a quarter turn for a cube, a
+    half turn for a pen)."""
+    return (approach - turn + period / 2) % period - period / 2
+
+
+def roll_for(off, pitch, max_tilt):
+    """(wrist roll, how far to raise the grasp) to close the fingers square across an object that
+    is `off` rad from the approach direction (see skew).
+
+    Rolling the wrist by r turns the line between the fingertips by atan(tan(r) sin|pitch|) on the
+    table, clockwise from above for r > 0, and tilts it, so one fingertip drops by
+    HALF_OPEN sin|r| cos(pitch). The roll stops where that reaches max_tilt (a thin object can't be
+    grasped from much above its middle), and the grasp is raised to keep the low finger off the desk."""
+    if abs(off) < math.pi / 2 - 1e-3:
+        roll = math.atan2(math.tan(off), math.sin(abs(pitch)))
+    else:
+        roll = math.copysign(math.pi / 2, off)
+    limit = math.asin(min(1.0, max_tilt / (HALF_OPEN * max(math.cos(pitch), 1e-6))))
+    roll = max(-limit, min(limit, roll))
+    return roll, HALF_OPEN * abs(math.sin(roll)) * math.cos(pitch)
+
+
+def askew(off, pitch, max_tilt):
+    """How far (rad) the fingers still close askew across an object `off` rad from the approach
+    direction, once the wrist has rolled what it can (roll_for). Pointing straight down the wrist
+    can roll any amount; lower down, less."""
+    roll, _ = roll_for(off, pitch, max_tilt)
+    return abs(off - math.atan(math.tan(roll) * math.sin(abs(pitch))))
+
+
+def grip_for(width, squeeze):
+    """(gripper command, angle below which it is holding something) for an object `width` m wide.
+
+    The fingers touch it at SHUT - asin(width / 2 FINGER); the command is `squeeze` rad past that.
+    With nothing there the gripper stops 0.05 rad short of its command, so stopping well before
+    that means something is between the fingers. The estimate of the width can be a few mm out."""
+    touch = SHUT - math.asin(min(1.0, width / 2 / FINGER))
+    command = min(0.82, touch + squeeze)        # the servo's limit is 0.84 rad
+    return command, command - 0.11

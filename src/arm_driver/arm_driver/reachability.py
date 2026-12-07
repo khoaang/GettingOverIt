@@ -5,6 +5,7 @@ Everything here is in the base frame (see kinematics.py). Pure functions, no ROS
     reachable(0.20, 0.05, 0.03)          # -> best grasp pitch (rad) or None
     m = ReachMap.build(z=0.03)           # grid over the table, cached to ~/.cache by default
     m.reachable(0.20, 0.05)              # fast lookup
+    strain(0.30, 0.0, 0.03, pitch)       # how close to full extension: 0 good, large bad
 
 Measured limits (trust these over the model if they disagree): reach ~33 cm at table height,
 minimum 12-14.5 cm, comfortable picks 13-31 cm, straight-down grasps only ~12-16 cm out, base
@@ -28,6 +29,30 @@ def ik_fenced(x, y, z, pitch):
     if j and min(p[0] for p in k.chain_points(*(j[n] for n in k.IK_JOINTS)).values()) >= FENCE_X:
         return j
     return None
+
+
+def manipulability(joints):
+    """The elbow factor of Yoshikawa's measure sqrt(det(J J^T)), for a pose with the gripper pitch
+    fixed by the task. J maps (base, shoulder, elbow, wrist) to (x, y, z, pitch) and its
+    determinant is r L2 L3 sin(elbow). The reach r only matters close to the base axis, which the
+    task keeps away from, so this is |sin(elbow)|: zero with the arm straight (or folded flat)."""
+    return abs(math.sin(joints['elbow']))
+
+
+def strain(x, y, z, pitch):
+    """How awkward reaching (x, y, z) at this pitch is: 0 with the elbow square, growing without
+    bound toward full extension, where the arm is slow to correct and lands short. None if out of
+    reach."""
+    j = ik_fenced(x, y, z, pitch)
+    return None if j is None else 1 / max(manipulability(j), 0.05) - 1
+
+
+def easiest(x, y, z, pitches=range(-90, 1, 5)):
+    """Gripper pitch (rad) at which reaching (x, y, z) strains the arm least, else None: for when
+    the pitch doesn't matter, as when dropping something into a bowl."""
+    tried = [(strain(x, y, z, D(p)), D(p)) for p in pitches]
+    tried = [t for t in tried if t[0] is not None]
+    return min(tried)[1] if tried else None
 
 
 def reachable(x, y, z, pitches=range(-90, 1, 5), comfort=True):

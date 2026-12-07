@@ -3,13 +3,11 @@ lands on the desk, and the detectors that run on the photos. No ROS.
 
     cam = WristCam(port)      # opens the port (this reboots the K210) and stops its demo
     img = cam.photo()         # BGR, 320x240, ~0.25 s
-    find_tags(img)            # {id: (u, v)}  AprilTag 36h11 centres
     find_cube(img)            # pixels along the cube's bottom edges, or None
     find_rod(img, box)        # ends and thickness of a pen-like thing in a detection box, or None
     Eye(...).on_plane(uv, joints, z)   # pixel -> base-frame xy on the plane at height z
 
-The K210's own find_apriltags only runs below 64K pixels, where a 3 cm tag at 30 cm is too small,
-so it just takes the picture and everything else happens here.
+The K210 just takes the picture; everything else happens here.
 """
 import math
 import time
@@ -131,36 +129,6 @@ class Eye:
         return (origin + t * ray)[:2] if t > 0 else None
 
 
-def _detect(gray, dictionary, tuned):
-    new_api = hasattr(cv2.aruco, 'ArucoDetector')     # OpenCV >= 4.7
-    params = cv2.aruco.DetectorParameters() if new_api else cv2.aruco.DetectorParameters_create()
-    if tuned:
-        params.adaptiveThreshWinSizeMin, params.adaptiveThreshWinSizeMax = 5, 45
-        params.adaptiveThreshWinSizeStep = 8
-        params.minMarkerPerimeterRate, params.polygonalApproxAccuracyRate = 0.02, 0.06
-    if new_api:
-        corners, ids, _ = cv2.aruco.ArucoDetector(dictionary, params).detectMarkers(gray)
-    else:
-        corners, ids, _ = cv2.aruco.detectMarkers(gray, dictionary, parameters=params)
-    return [] if ids is None else zip(ids.flatten(), corners)
-
-
-def find_tags(img):
-    """AprilTag 36h11 centres in pixels, {id: (u, v)}.
-
-    The tags are only ~20 px across and OpenCV 4.2 (Foxy) misses about half of them at any one
-    setting, so this tries three scales and two threshold settings and keeps the first hit per tag."""
-    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-    dictionary = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_APRILTAG_36h11)
-    tags = {}
-    for scale in (2, 1, 3):
-        g = gray if scale == 1 else cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
-        for tuned in (False, True):
-            for tag_id, c in _detect(g, dictionary, tuned):
-                tags.setdefault(int(tag_id), tuple(float(v) / scale for v in c[0].mean(0)))
-    return tags
-
-
 def find_cube(img, min_area=300):
     """Pixels along the blue cube's visible bottom edges, [(u, v), ...] left to right, or None.
 
@@ -168,7 +136,7 @@ def find_cube(img, min_area=300):
     the desk is not (under 5, its shadows about 15), so the cube is the biggest such blob. The
     lowest blob pixel in each column is where a side face meets the table. Projected onto the
     table these trace one edge of the footprint if the cube is seen face-on, or two if it is seen
-    corner-on (fetch.cube_pose)."""
+    corner-on (objects.Cube)."""
     b, r = img[..., 0].astype(int), img[..., 2].astype(int)
     mask = cv2.morphologyEx((b - r > 30).astype(np.uint8) * 255, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
     n, labels, stats, _ = cv2.connectedComponentsWithStats(mask)
@@ -192,17 +160,36 @@ def find_rod(img, box, pad=6):
     """(end, end, thickness), in pixels, of something long and thin (a pen) inside a detection
     box, or None.
 
-    Whatever in the box differs from the desk around its border is taken to be the thing; its
-    ends are the extremes along the best line through those pixels. Needs a close view: from
-    40 cm a clear pen is too faint to separate from the wood."""
+    The thing is whatever stands out from the desk; its ends are the extremes along the best line
+    through it. Tried in turn, until one gives something long and thin:
+      - what differs from the desk around it: a median-blurred copy of the picture, so the fill
+        light's falloff across the box doesn't count;
+      - only what is brighter than that (a pen's white body), when a dark seam in the desk runs
+        through the box and joins up with the pen;
+      - what differs from the box's border, which still finds a pen the blur takes in.
+    Needs a close view: from 40 cm a clear pen is too faint to separate from the wood."""
     height, width = img.shape[:2]
     x1, y1 = max(0, int(box[0]) - pad), max(0, int(box[1]) - pad)
     x2, y2 = min(width, int(box[2]) + pad), min(height, int(box[3]) + pad)
-    lab = cv2.cvtColor(cv2.GaussianBlur(img[y1:y2, x1:x2], (3, 3), 0), cv2.COLOR_BGR2LAB).astype(np.float32)
+    lab = cv2.cvtColor(cv2.GaussianBlur(img, (3, 3), 0), cv2.COLOR_BGR2LAB)
+    desk = cv2.medianBlur(lab, 41)[y1:y2, x1:x2].astype(np.float32)
+    lab = lab[y1:y2, x1:x2].astype(np.float32)
+    spread = np.array([8.0, 5.0, 5.0])         # typical wood variation in L, a, b
     border = np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]])
-    desk = np.median(border, axis=0)
-    spread = np.median(np.abs(border - desk), axis=0) + 2
-    mask = ((np.abs(lab - desk) / spread).max(axis=2) > 4).astype(np.uint8) * 255
+    edge = np.median(border, axis=0)
+    masks = (lambda: (np.abs(lab - desk) / spread).max(axis=2) > 4,
+             lambda: lab[..., 0] - desk[..., 0] > 4 * spread[0],
+             lambda: (np.abs(lab - edge) / (np.median(np.abs(border - edge), axis=0) + 2)).max(axis=2) > 4)
+    for mask in masks:
+        rod = _line_through(mask().astype(np.uint8) * 255)
+        if rod is not None:
+            (u1, v1), (u2, v2), thickness = rod
+            return (u1 + x1, v1 + y1), (u2 + x1, v2 + y1), thickness
+    return None
+
+
+def _line_through(mask):
+    """Ends and thickness of the long, thin shape in a mask, or None if it isn't one."""
     mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
     n, labels, stats, _ = cv2.connectedComponentsWithStats(mask)
     keep = [i for i in range(1, n) if stats[i][4] >= 25]       # the barrel and the cap may be separate
@@ -215,6 +202,5 @@ def find_rod(img, box, pad=6):
     t = (pts - centre) @ along
     if np.ptp(t) < 3 * np.ptp((pts - centre) @ [-along[1], along[0]]):
         return None     # not long and thin: a blob, or the box holds something else as well
-    first, last = centre + along * t.min() + (x1, y1), centre + along * t.max() + (x1, y1)
-    thickness = len(pts) / float(np.ptp(t))     # its area over its length
-    return (float(first[0]), float(first[1])), (float(last[0]), float(last[1])), thickness
+    first, last = centre + along * t.min(), centre + along * t.max()
+    return (float(first[0]), float(first[1])), (float(last[0]), float(last[1])), len(pts) / float(np.ptp(t))

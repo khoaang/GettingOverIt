@@ -7,24 +7,20 @@
 base_pose is (x, y, yaw): the base frame's origin and heading in the desk frame.
 """
 import math
-import os
 
 import numpy as np
-import yaml
 
-
-def config_path(name):
-    from ament_index_python.packages import get_package_share_directory
-    return os.path.join(get_package_share_directory('goi_bringup'), 'config', name)
+from goi_perception import config
 
 
 class Rail:
     def __init__(self, path=None):
-        cfg = yaml.safe_load(open(path or config_path('rail.yaml')))['rail']
+        cfg = config.load('rail.yaml', path)['rail']
         self.origin = np.array(cfg['origin'], float)
         d = np.array(cfg['dir'], float)
         self.dir = d / np.linalg.norm(d)
         self.s_min, self.s_max = float(cfg['s_min']), float(cfg['s_max'])
+        self.sonar_end = cfg.get('sonar_end')     # s + ultrasonic distance; None: no sensor
 
     def position(self, x, y):
         """Desk xy of the base -> rail position s (m)."""

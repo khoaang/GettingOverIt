@@ -1,12 +1,12 @@
-# Settings for `ros2 run goi_control fetch` (wrist camera only; no overhead camera needed).
-# Stroke geometry comes from nodes.yaml (locomotion), tag positions from rail.yaml.
+# Settings for `ros2 run goi_control fetch`. The rail's geometry and the sonar's zero are in
+# rail.yaml.
 
 # K210 serial port. auto = the USB serial port that isn't the arm's (driver.yaml); both are CH340s
 # with the same id, so there is nothing else to tell them apart by.
 port: auto
 
 # End-effector camera (K210, 320x240): focal length and centre in pixels, and where it sits on the
-# gripper, m. Fitted by hand to three views of a tag and a cube.
+# gripper, m. Fitted by hand to views of a cube at known places.
 camera: {fx: 280.0, cx: 160.0, cy: 120.0, up: 0.045, back: 0.10}
 
 table_z: -0.017       # desk plane in the arm model, m (fingertip touching at ~20 cm reach)
@@ -17,8 +17,14 @@ rod_z: -0.014         # the same for a pen lying on the desk: fingertips pressin
 # Anything but the cube is found by name with host/detector_server.py (YOLO-World).
 detector_url: http://localhost:8091/detect
 detector_conf: 0.03   # a clear pen scores 0.1-0.35 in a 320x240 picture, and nothing at its edge
-container_h: 0.06     # height of a bowl's rim, m: its box in the picture is the rim, not the base
+# Things to drop into, by name: how high the outline the camera sees is (a bowl's rim), m, and
+# whether it may have moved since it was found (a hand), in which case it is looked at again
+# before letting go.
+containers:
+  bowl: {height: 0.06, moves: false}
+  hand: {height: 0.03, moves: true}
 drop_from: 0.14       # fingertip height above the desk when letting go over a container, m
+drop_in: 0.03         # let go this far short of the container's middle, toward the rail, m
 
 # Continuous push gait, ms per phase. Measured: 12 cm strokes at this 1.0 s cycle gave 7 cm/s;
 # a 0.8 s cycle lost a quarter of the traction.
@@ -27,14 +33,46 @@ gait:
   push: 380
   lift: 120
   back: 280
-eta: 0.6              # base travel per metre of stroke to start from (0.46-0.63 measured)
+  max_speed: 1.2      # rad/s; a leg takes at least as long as its busiest joint needs at this
+return_arc: 0.02      # m; the pad arcs this much higher on its way back, so it doesn't drag the base
+# The pad pushes on the desk in the rail's open middle (10 cm wide, walls 3 cm tall), beside the
+# carriage.
+channel:
+  desk_z: -0.012      # commanded fingertip z at which the pad just touches the desk (the arm sags)
+  x: 0.0              # pad, m in front of the base axis. At 0.01 it caught the front bar; the base
+                      # can't turn past 90 deg, so this is as far back as it goes
+  near: 0.14          # pad stays this far along the rail from the base axis, m (the carriage is 0.06)
+  far: 0.24
+  pitch_near: -90     # deg; straight down close in, where nothing else reaches the desk
+  pitch_far: -65      # steeper (-48) pulled 4.6 cm of 10, this 5.7
+  lo: 0.13            # desk y the pad keeps between, m: the rail runs from about 0.075 to 0.865,
+  hi: 0.80            # and at 0.09 the claw caught the right end stop's wall
+  crossbar: 0.441     # desk y of the bar across the middle of the channel (under the rail), m:
+                      # the sonar's reading with the base in the middle of the rail
+  crossbar_w: 0.08
+  crossbar_h: 0.009
+  press: 0.006        # m below the floor to press; 3 mm (the front gait's) slipped
+  press_pull: 0.012   # pulling toward the base, 6 mm slipped: the tilted pad rides up
+  lift: 0.03          # m above the floor before going back: at 2 cm the tilted pad caught the crossbar
+# Base travel per metre of stroke to start from, then learned as it goes. Pushing in the channel
+# moved 0.7-0.98 of the stroke, pulling (the pad toward the base) about half.
+eta: {push: 0.85, pull: 0.5}
 max_strokes: 6        # per burst
-tolerance: 0.02       # m; rail position error that's good enough (always confirmed by a tag)
-look_within: 0.12     # m; farther from the goal than this, don't stop to read a tag
+tolerance: 0.04       # m; rail position error that's good enough: everything after a move works
+                      # from where the base was measured to be, not where it was sent
+stay_within: 0.08     # m of cost (as in stance): a stance this close to the best isn't worth a move
 
-# Carrying: the gripper is the push pad, so the object is set down before each move: `hop_y` to
-# the side and `hop_x` ahead, and the base then moves 2 * hop_y so it is that far the other way (a
-# pen, which has to stay lined up with the arm, goes half as far each time). hop_x has to clear the
-# arm's sweep, which runs along x = pad_r: the cube was hit at both 12 and 20 cm.
-hop_x: 0.245
-hop_y: 0.175
+# Planning weighs a pose's strain (0 with the elbow square, 1 at 30 deg from straight, growing
+# without bound toward full extension) against base travel: this many m of travel per unit.
+strain_weight: 0.2
+# Each set-down and pick-up on the way costs about as much time as this much travel, m, and moves
+# the object about hop_gain along the rail (a pen has to stay lined up with the arm).
+hop_cost: 0.3
+hop_gain: 0.15
+max_hops: 4
+# Carrying: the object is never set down within this of the place point (it could land on the
+# bowl's rim).
+drop_reach: 0.26      # m: no final drop from farther out than this
+drop_clear: 0.18      # (from the place point, 3 cm short of a bowl's middle: 0.10 set a pen at the rim)
+see_from: 0.17       # m from the base axis: anything closer is under the wrist camera's view
+drop_min_x: 0.12      # and only this far in front of the base axis: the rail is 7 cm either side

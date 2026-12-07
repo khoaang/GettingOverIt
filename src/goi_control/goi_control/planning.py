@@ -1,4 +1,5 @@
-"""Pure planning functions (no ROS, unit-tested): where to put the base, and the push stroke."""
+"""Pure planning functions (no ROS, unit-tested): where to put the base, the push stroke, and how
+fetch moves along the rail."""
 import math
 
 import numpy as np
@@ -28,18 +29,61 @@ def rail_target_for(p_desk, rail, current_s, yaw=0.0, step=0.01):
     return None if best is None else best[1]
 
 
-def rail_dir_in_base(rail, yaw):
-    """The rail's +s direction expressed in the base frame (2-vector)."""
-    c, s = math.cos(yaw), math.sin(yaw)
-    dx, dy = rail.dir
-    return np.array([c * dx + s * dy, -s * dx + c * dy])
+def burst(err, eta, stroke_max, max_strokes, stroke_min=0.05):
+    """(stroke, count) for a rail error: as few equal strokes as cover it, so it is one burst and
+    one measurement. eta = base travel per metre of stroke. Strokes under stroke_min don't move the
+    carriage at all."""
+    want = abs(err) / eta
+    n = min(max_strokes, max(1, math.ceil(want / stroke_max - 1e-9)))
+    return math.copysign(min(stroke_max, max(stroke_min, want / n)), err), n
 
 
-def stroke_points(delta, dir_base, pad_r, n):
-    """Base-frame (x, y) pad path for one push stroke that moves the base by `delta` m along the
-    rail. The planted pad sweeps the opposite way relative to the base, centred `pad_r` ahead.
-    dir_base: the rail's +s direction in the base frame (2-vector)."""
-    centre = np.array([pad_r, 0.0])
-    start = centre + 0.5 * delta * np.asarray(dir_base, float)
-    end = centre - 0.5 * delta * np.asarray(dir_base, float)
-    return [tuple(start + (end - start) * i / (n - 1)) for i in range(n)]
+def channel_stroke(s, delta, c):
+    """Where to push in the rail's channel to move the base `delta` m along +y from rail position
+    s: (side, start, end, on_bar), with start and end the pad's distance along the rail from the
+    base axis, side +1 (left) or -1 (right). None if there is nowhere to push from.
+
+    The pad works `near` to `far` from the base, where the floor is open (`lo` to `hi`). A stroke
+    must stay clear of the crossbar or lie wholly on top of it: on its edge the pad slips. Longest
+    stroke first, a push away from the base counting 3 cm longer than a pull toward it (pulls
+    slipped), then the right side (the sonar looks along the left), then off the bar. The pad moves the opposite way
+    to the base, so on the left it pulls toward the base to go left."""
+    best = None
+    length = math.floor(min(abs(delta), c['far'] - c['near']) * 100 + 1e-6) / 100     # whole cm, down to 3
+    while length >= 0.03 - 1e-9:
+        for side in (-1, 1):
+            d = c['near']
+            while d + length <= c['far'] + 1e-9:
+                on_bar = floor_under(s, side, d, d + length, c)
+                if on_bar is not None:
+                    outward = -delta * side > 0
+                    start, end = (d, d + length) if outward else (d + length, d)
+                    score = (round(length + (0.03 if outward else 0.0), 3), side == -1, not on_bar)
+                    if best is None or score > best[0]:
+                        best = (score, (side, start, end, on_bar))
+                d += 0.005
+        length -= 0.01
+    return best and best[1]
+
+
+def floor_under(s, side, d0, d1, c, margin=0.0):
+    """For a stroke from d0 to d1 m from the base axis on `side`, with the base at s: True if it
+    lies wholly on the crossbar, False if wholly on the open floor, None if it is on an edge or
+    past the ends. `margin` (m) more is kept clear of every edge."""
+    bar_lo, bar_hi = c['crossbar'] - c['crossbar_w'] / 2, c['crossbar'] + c['crossbar_w'] / 2
+    m = 0.015 + margin
+    y0, y1 = sorted((s + side * d0, s + side * d1))
+    if not c['lo'] + margin <= y0 or not y1 <= c['hi'] - margin:
+        return None
+    if y1 < bar_lo - m or y0 > bar_hi + m:
+        return False
+    if y0 >= bar_lo + m and y1 <= bar_hi - m:
+        return True
+    return None
+
+
+def pad_pitch(d, c):
+    """Gripper pitch for the pad `d` m along the rail from the base axis: straight down close in,
+    where nothing else reaches the desk, shallower further out (rad)."""
+    t = (d - c['near']) / (c['far'] - c['near'])
+    return math.radians(c['pitch_near'] + (c['pitch_far'] - c['pitch_near']) * t)

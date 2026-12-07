@@ -36,8 +36,12 @@ class LeArmDriver(Node):
         # Safety fence: reject commands that put the elbow, wrist or fingertips
         # behind this x (m, + is forward of the base axis). Monitor is behind the arm.
         self.declare_parameter('min_x', -0.05)
+        # Degrees added to a base command at +90 deg (in proportion below that): under load the
+        # base servo stops short on that side (88.3 deg measured for 90 commanded).
+        self.declare_parameter('base_trim_left', 0.0)
 
         self.directions = list(self.get_parameter('directions').value)
+        self.base_trim = math.radians(self.get_parameter('base_trim_left').value) / (math.pi / 2)
         self.default_move_ms = self.get_parameter('default_move_ms').value
         self.positions = {name: 0.0 for name in JOINT_NAMES}
         self.parser = protocol.FrameParser()
@@ -47,6 +51,7 @@ class LeArmDriver(Node):
         self.connected = False
         self.started_at = 0.0
         self.last_warn_at = 0.0
+        self.reported_distance = False
 
         port = self.get_parameter('port').value
         self.ser = serial.Serial(port, self.get_parameter('baudrate').value, timeout=0)
@@ -58,6 +63,8 @@ class LeArmDriver(Node):
         self.started_at = time.monotonic()
 
         self.state_pub = self.create_publisher(JointState, 'joint_states', 10)
+        # Ultrasonic sensor on the base, along the rail (m). Read even while a trajectory runs.
+        self.distance_pub = self.create_publisher(Float64, 'rail_distance', 10)
         self.create_subscription(JointTrajectory, 'joint_command', self.on_command, 10)
         self.create_subscription(Bool, 'torque_enable', self.on_torque, 10)
         # Smooth motion, executed on the board: velocities (rad/s) in JointState.velocity.
@@ -73,6 +80,8 @@ class LeArmDriver(Node):
 
     def to_pos(self, name, rad):
         i = JOINT_NAMES.index(name)
+        if name == 'base' and rad > 0:
+            rad *= 1 + self.base_trim
         return protocol.POS_CENTER + self.directions[i] * rad / protocol.RAD_PER_UNIT
 
     def on_torque(self, msg: Bool):
@@ -117,6 +126,7 @@ class LeArmDriver(Node):
             raw = [(dt, [self.to_pos(by_id[i], j[by_id[i]]) for i in range(1, 7)]) for dt, j in points]
             for packet in protocol.traj_packets(raw):
                 self.ser.write(packet)
+                time.sleep(0.03)    # let the board drain its 256-byte buffer between packets
             ms = t_prev
         self.commanded = {n: full[n] for n in JOINT_NAMES}
         # Reading positions stalls the controller for tens of ms; don't read while it moves.
@@ -148,6 +158,16 @@ class LeArmDriver(Node):
                         self.positions[ids[servo_id]] = self.to_rad(ids[servo_id], pos)
                 self.read_sent_at = 0.0
                 self.publish_state()
+            elif cmd == protocol.CMD_DISTANCE_READ:
+                distance = protocol.parse_distance(params)
+                if distance is not None:
+                    self.distance_pub.publish(Float64(data=distance))
+                if not self.reported_distance:
+                    if distance is None:
+                        self.get_logger().warn('Ultrasonic sensor not answering (I2C 0x77); no rail_distance')
+                    else:
+                        self.get_logger().info(f'Ultrasonic sensor reads {distance * 100:.1f} cm')
+                    self.reported_distance = True
             elif cmd == protocol.CMD_VERSION_QUERY and len(params) >= 2:
                 servo_type = 'bus' if params[0] == 2 else 'PWM'
                 self.get_logger().info(f'Controller firmware v{params[1]}, {servo_type} servos')
@@ -165,7 +185,8 @@ class LeArmDriver(Node):
                 self.last_warn_at = now
             return
 
-        # Only one read in flight at a time; resend if the reply was lost.
+        self.ser.write(protocol.distance_read())
+        # Only one servo read in flight at a time; resend if the reply was lost.
         if now < self.busy_until:
             return
         if now - self.read_sent_at > 0.5:

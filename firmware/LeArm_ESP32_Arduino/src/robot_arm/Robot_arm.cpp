@@ -165,6 +165,9 @@ void LeArm_t::knot_run(uint8_t id, int target_duty, uint32_t time)
   if(id == 1)
   {
     target_duty = target_duty > 700 ? 700 : (target_duty < 200? 200 : target_duty);
+  }else if(id == 6){
+    /* Base: a little past +-90 deg, so the driver can trim for the servo stopping short */
+    target_duty = target_duty > 883? 883 : (target_duty < 117? 117 : target_duty);
   }else{
 	target_duty = target_duty > 875? 875 : (target_duty < 125? 125 : target_duty);
   }

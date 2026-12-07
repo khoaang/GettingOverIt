@@ -1,7 +1,0 @@
-# Grasp the object at `target` (desk frame) from where the base is now.
-geometry_msgs/Point target      # z = height to grasp at (fingertips), m above the desk
----
-bool success
-string message
----
-string stage

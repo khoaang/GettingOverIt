@@ -15,14 +15,10 @@ setup(
     tests_require=['pytest'],
     maintainer='EECS 106A team',
     maintainer_email='khoan@berkeley.edu',
-    description='Locomotion (push strokes along the rail), manipulation (pick/place) and the task planner',
+    description='Fetch: find, pick, carry along the rail by push strokes, and place',
     license='MIT',
     entry_points={
         'console_scripts': [
-            'locomotion_node = goi_control.locomotion_node:main',
-            'single_stroke = goi_control.locomotion_node:single_stroke_main',
-            'manipulation_node = goi_control.manipulation_node:main',
-            'task_planner = goi_control.task_planner_node:main',
             'fetch = goi_control.fetch:main',
         ],
     },

@@ -2,29 +2,27 @@
 the rail as needed. Only the driver has to be running (plus host/detector_server.py for anything
 but the cube).
 
-    ros2 run goi_control fetch --place 0.20 0.45           # the cube, to desk x y (m)
     ros2 run goi_control fetch --pick pen --into bowl      # found by name
+    ros2 run goi_control fetch --place 0.20 0.45           # the cube, to desk x y (m)
     ros2 run goi_control fetch --where                     # just report the rail position
 
 Where things come from:
-  rail position  an AprilTag flat on the table level with each end of the rail (any ids). The
-                 one seen to the arm's right marks the s = 0 end, the one to its left the other,
-                 so one sighting of either gives s (`rail_position_from_tag`).
-  the object     the cube by colour (wrist_cam.find_cube), anything else by name (the YOLO-World
-                 detector, then wrist_cam.find_rod for its direction), projected onto the table.
-                 Always measured in the base frame from where the arm stands, so a pick doesn't
+  rail position  the ultrasonic sensor on the left of the base, which measures the distance to
+                 the far end of the rail: s = sonar_end - distance (rail.yaml).
+  the object     the cube by colour, anything else by name (objects.py), projected onto the
+                 table. Measured in the base frame from where the arm stands, so a pick doesn't
                  depend on the rail position.
-  moving         bursts of the continuous push gait on stroke odometry; a tag is read only when
-                 the estimate says the base is nearly there.
-The fingers have to close across the object, so the base stands where it is roughly lined up and
-the wrist rolls the rest of the way. The gripper is also the push pad, so nothing is carried while
-the base moves: for a far target the object is set down toward the goal, the base moves past it,
-and it is picked up again.
+  moving         bursts of push strokes in the rail's channel, measured with the sonar after each.
 
-Where each thing was last seen or put is kept in ~/.cache/goi/fetch.json, so the next run looks
-there first instead of searching the whole rail.
+The base stands where the object can be grasped with the wrist rolled to line up with it and, if
+it can, where the place point is in reach too. Otherwise the object is set down part of the way
+and picked up again (next_drop), since the gripper is also the push pad. Stances and set-downs
+are weighed by base travel, how strained the arm is (manipulability) and the cost to go (to_go).
+
+Where each thing was last seen is kept between runs (memory.py).
 """
 import argparse
+import collections
 import glob
 import json
 import math
@@ -36,136 +34,32 @@ import cv2
 import numpy as np
 import rclpy
 from arm_driver import kinematics as k
-from arm_driver.arm import GRIPPER_OPEN, Abort, Arm, duration, polar, solve
-from arm_driver.reachability import ik_fenced, reachable
+from arm_driver.arm import CARRY_Z, GRIPPER_OPEN, MAX_POINTS, Abort, Arm, duration, polar, solve
+from arm_driver.reachability import easiest, ik_fenced, reachable, strain
+from std_msgs.msg import Float64
 from goi_perception import config
 from goi_perception.rail import Rail, base_to_desk, desk_to_base
-from goi_perception.wrist_cam import Eye, WristCam, find_cube, find_rod, find_tags
+from goi_perception.wrist_cam import Eye, WristCam
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
-from goi_control.locomotion_node import PAD_GRIPPER
-from goi_control.planning import rail_dir_in_base, rail_target_for, stroke_points
+from goi_control.memory import recall, remember
+from goi_control.objects import Cube, Rod, askew, grip_for, roll_for, skew
+from goi_control.record import Record
+from goi_control.planning import burst, channel_stroke, floor_under, pad_pitch, rail_target_for
 
 D = math.radians
 # Camera poses as fingertip (r, z, pitch). NEAR sees the table 14-40 cm ahead, FAR from 27 cm out.
 LOOK_NEAR = (0.12, 0.10, D(-60))
 LOOK_FAR = (0.14, 0.18, D(-45))
-YAWS = [D(a) for a in (0, -45, 45, -80, 80)]
+# A search looks across the strip of desk the arm can reach from somewhere on the rail (REACH_X m
+# out from it), sweeping one way: from LOOK_FAR these centre 16-32 cm out. Wider views look along
+# the rail at things nothing can reach.
+YAWS = [D(a) for a in (-60, -30, 0, 30, 60)]
+REACH_X = (0.08, 0.38)
 BACKOFF, LIFT = 0.05, 0.06
-HALF_OPEN = 0.03        # fingertip to gripper centreline with the gripper open, m
-# Gap between the fingertips = 2 FINGER sin(SHUT - gripper angle). Fitted to the gripper open
-# (7.1 cm at -1.26 rad) and stopped on the 4.3 cm cube (0.02 rad); it then puts an 8 mm pen at
-# 0.52 rad, where the gripper did stop on one.
-FINGER, SHUT = 0.0374, 0.63
-MEMORY = os.path.expanduser('~/.cache/goi/fetch.json')
-
-
-def burst(err, eta, stroke_max, max_strokes, stroke_min=0.05):
-    """(stroke, count) for a rail error: full strokes while far, one shorter stroke to finish.
-    eta = base travel per metre of stroke. Strokes under stroke_min don't move the carriage at all."""
-    want = abs(err) / eta
-    n = min(max_strokes, int(want // stroke_max))
-    if n == 0:
-        return math.copysign(max(want, stroke_min), err), 1
-    return math.copysign(stroke_max, err), n
-
-
-def next_step(err, blind, tolerance, look_within):
-    """What move_to does next. err: estimated distance to go; blind: True if the base has been
-    pushed since the last tag reading. Far away it keeps pushing on stroke odometry and only stops
-    to look for a tag once the estimate says it is close."""
-    if not blind and abs(err) < tolerance:
-        return 'done'
-    if blind and abs(err) < look_within:
-        return 'look'
-    return 'push'
-
-
-def cube_pose(edge, eye, size):
-    """(centre xy, turn) of the cube's footprint from points along its visible bottom edges (table
-    xy, in order across the picture) and the camera position.
-
-    The two ends are corners of the square, so the centre is size/sqrt(2) from each: beyond the
-    line between them by half a width when they are adjacent corners (one edge in view, seen
-    face-on) and on it when they are opposite corners (two edges in view, seen corner-on).
-    turn is the direction of an edge, in [0, pi/2)."""
-    pts, eye = np.asarray(edge, float), np.asarray(eye, float)
-    a, b = pts[0], pts[-1]
-    mid, half = (a + b) / 2, np.linalg.norm(b - a) / 2
-    normal = np.array([-(b - a)[1], (b - a)[0]]) / (2 * half)
-    if np.dot(normal, mid - eye) < 0:
-        normal = -normal
-    centre = mid + normal * math.sqrt(max(0.0, size ** 2 / 2 - half ** 2))
-    off = (pts - a) @ normal                    # how far each point is from the line a-b
-    i = int(np.argmax(np.abs(off)))
-    run = pts
-    if abs(off[i]) > 0.25 * size:               # there is a corner between them: use the longer edge
-        run = max(pts[:i + 1], pts[i:], key=lambda e: np.linalg.norm(e[-1] - e[0]))
-    along = np.linalg.svd(run - run.mean(0))[2][0]      # direction of the best line through it
-    return centre, math.atan2(along[1], along[0]) % (math.pi / 2)
-
-
-def skew(approach, turn, period=math.pi / 2):
-    """Signed angle from the object's nearest face (or axis) to the gripper's approach direction,
-    rad. period: how far the object turns before it looks the same (a quarter turn for a cube, a
-    half turn for a pen)."""
-    return (approach - turn + period / 2) % period - period / 2
-
-
-def roll_for(off, pitch, max_tilt):
-    """(wrist roll, how far to raise the grasp) to close the fingers square across an object that
-    is `off` rad from the approach direction (see skew).
-
-    Rolling the wrist by r turns the line between the fingertips by atan(tan(r) sin|pitch|) on the
-    table, clockwise from above for r > 0, and tilts it, so one fingertip drops by
-    HALF_OPEN sin|r| cos(pitch). The roll stops where that reaches max_tilt (a thin object can't be
-    grasped from much above its middle), and the grasp is raised to keep the low finger off the desk."""
-    if abs(off) < math.pi / 2 - 1e-3:
-        roll = math.atan2(math.tan(off), math.sin(abs(pitch)))
-    else:
-        roll = math.copysign(math.pi / 2, off)
-    limit = math.asin(min(1.0, max_tilt / (HALF_OPEN * max(math.cos(pitch), 1e-6))))
-    roll = max(-limit, min(limit, roll))
-    return roll, HALF_OPEN * abs(math.sin(roll)) * math.cos(pitch)
-
-
-def grip_for(width, squeeze):
-    """(gripper command, angle below which it is holding something) for an object `width` m wide.
-
-    The fingers touch it at SHUT - asin(width / 2 FINGER); the command is `squeeze` rad past that.
-    With nothing there the gripper stops 0.05 rad short of its command, so stopping well before
-    that means something is between the fingers. The estimate of the width can be a few mm out."""
-    touch = SHUT - math.asin(min(1.0, width / 2 / FINGER))
-    command = min(0.82, touch + squeeze)        # the servo's limit is 0.84 rad
-    return command, command - 0.11
-
-
-def end_tags(rail_cfg):
-    """Rail coordinates of the two end tags. The rail starts half a carriage before s = 0; one tag
-    sits `tag_inset` inside that end and the other `tag_span` further along."""
-    inset = rail_cfg.get('tag_inset', 0.0)
-    first = -rail_cfg['carriage'] / 2 + inset
-    return first, first + rail_cfg.get('tag_span', rail_cfg['length'] - 2 * inset)
-
-
-def rail_position_from_tag(along, rail_cfg):
-    """Rail position s from one end tag seen `along` m up the rail from the base (+ = toward s_max).
-    The base is always between the two tags, so the sign of `along` says which one this is."""
-    first, second = end_tags(rail_cfg)
-    return (second if along > 0 else first) - along
-
-
-def hop(s, s_goal, rail, hop_x, step):
-    """Carrying toward s_goal: where to set the object down (desk xy) and where the base goes next.
-
-    It is put down hop_x ahead and half a step to the side, and the base moves a whole step, to
-    take it from half a step on the other side. That can overshoot s_goal; the place point is
-    reachable from a wide stretch of rail. Only the last few cm are done in one short move."""
-    sign = 1.0 if s_goal > s else -1.0
-    forward = np.array([rail.dir[1], -rail.dir[0]])
-    drop = rail.base_xy(s) + sign * step / 2 * rail.dir + hop_x * forward
-    s_next = s_goal if abs(s_goal - s) <= 0.08 else s + sign * step
-    return (float(drop[0]), float(drop[1])), rail.clamp(s_next)
+PAD_GRIPPER = 0.33         # rad: the fingers meet at about 19.5 deg and together form the pad
+STROKE_MIN = 0.05       # m; shorter strokes hardly move the carriage
+GAIT_DT = 150           # ms between the points of a stroke (a stroke must fit in MAX_POINTS)
 
 
 def k210_port(port):
@@ -179,96 +73,39 @@ def k210_port(port):
     return others[0]
 
 
-def recall(name, path=MEMORY):
-    """What is remembered about a thing: {'at': desk [x, y], or None if it's in the gripper}."""
-    try:
-        with open(path) as f:
-            note = json.load(f).get(name)
-    except (OSError, ValueError):
-        return {}
-    return note if isinstance(note, dict) else {}
-
-
-def remember(name, at, path=MEMORY):
-    """at: desk (x, y), or None while it's in the gripper."""
-    try:
-        with open(path) as f:
-            memory = {key: note for key, note in json.load(f).items() if isinstance(note, dict)}
-    except (OSError, ValueError):
-        memory = {}
-    memory[name] = {'at': None if at is None else [round(float(v), 3) for v in at],
-                    'time': time.strftime('%Y-%m-%d %H:%M:%S')}
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, 'w') as f:
-        json.dump(memory, f)
-
-
 class Missed(Abort):
     """The gripper closed on nothing."""
 
 
-class Cube:
-    """The foam cube: found by colour. Looks the same every quarter turn."""
-    name, period = 'cube', math.pi / 2
-
-    def __init__(self, cfg):
-        self.size = cfg['cube']
-        self.grasp_z, self.max_tilt = cfg['grasp_z'], 0.015
-        self.max_skew = D(45)                   # the wrist can always roll the rest
-        self.width, self.squeeze = self.size, 0.15      # foam: not too hard
-        self.step = 2 * cfg['hop_y']
-
-    def see(self, f, img, q):
-        edge = find_cube(img)
-        if edge is None:
-            return None
-        centre, turn = cube_pose([f.on_table(uv, q) for uv in edge], f.eye.frame(q)[0][:2], self.size)
-        return float(centre[0]), float(centre[1]), turn
-
-
-class Rod:
-    """Something long and thin lying on the desk (a pen), found by name. Looks the same every half
-    turn. It is too low for the wrist to roll far, so the base has to line up with it more closely,
-    and too thin to hold the fingers far apart."""
-    period = math.pi
-
-    def __init__(self, name, cfg):
-        self.name = name
-        self.grasp_z, self.max_tilt = cfg['rod_z'], 0.004
-        self.max_skew = D(35)
-        self.width, self.squeeze = 0.008, 0.25  # width is measured in each picture; hard, so grip it hard
-        self.step = cfg['hop_y']
-
-    def see(self, f, img, q):
-        boxes = f.detect(img, [self.name])
-        ends = find_rod(img, boxes[0]['box']) if boxes else None
-        if ends is None:
-            return None
-        a, b = (f.on_table(uv, q) for uv in ends[:2])
-        # Thickness in metres, by the scale of its length. The mask takes in some shadow.
-        self.width = min(0.02, ends[2] * np.linalg.norm(b - a) / math.hypot(*np.subtract(ends[1], ends[0])))
-        return float((a + b)[0] / 2), float((a + b)[1] / 2), math.atan2(*(b - a)[::-1]) % math.pi
-
-
 class Fetch:
     def __init__(self, node, item='cube'):
+        self.record = Record()
+        ros_log = node.get_logger().info
+
+        def log(text):
+            ros_log(text)
+            self.record.log(text)
+        self.log = log
+        self.log(f'recording to {self.record.dir}')
         self.arm = Arm(node, spin=True)
-        self.arm.wait(1.0)
+        self.arm.report = lambda kind, ms, peak: self.record.event('motion', move=kind, ms=round(ms),
+                                                                   peak=round(peak, 2))
         self.arm.wait_for_joints()      # the driver holds the arm's port, so the other one is the K210
         self.cfg = config.load('fetch.yaml')
-        self.loco = config.load('nodes.yaml')['locomotion']['ros__parameters']
-        self.eta = float(self.cfg['eta'])
         self.rail = Rail()
-        self.rail_cfg = config.load('rail.yaml')['rail']
-        self.tag_x = 0.20       # how far in front of the rail the tags are; updated when one is seen
         self.eye = Eye(**self.cfg['camera'])
         self.cam = WristCam(k210_port(self.cfg['port']))
         self.item = Cube(self.cfg) if item == 'cube' else Rod(item, self.cfg)
-        self.log = node.get_logger().info
+        self.eta = dict(self.cfg['eta'])        # base travel per metre of stroke, pushing and pulling
         self.s = None           # rail position, m
+        self.pushed = 0.0       # metres of stroke since it was last measured
         self.holding = False
+        self.goal = None        # (desk xy, z) where the object is going
+        self.into = None        # name of the container it is going into, if any
+        self.echoes = collections.deque(maxlen=40)     # (time, m) from the ultrasonic sensor
+        node.create_subscription(Float64, 'rail_distance', lambda m: self.echoes.append((time.time(), m.data)), 1)
 
-    # --- seeing -----------------------------------------------------------
+    # --- where the base is ------------------------------------------------
     def look(self, pose, yaw):
         """Point the camera and take a picture. (image, joint angles) or None if the pose is out of
         reach."""
@@ -277,25 +114,27 @@ class Fetch:
         if j is None:
             return None
         if not self.holding and self.arm.joints['gripper'] > GRIPPER_OPEN + 0.2:
-            self.arm.open_gripper(300)      # closed fingers cover the bottom of the picture
-        swing = max(abs(j[n] - self.arm.joints[n]) for n in j)
-        self.arm.move(int(300 + 500 * swing), **j)
-        self.arm.wait(0.25)                 # let it stop shaking
-        return self.cam.photo(), dict(self.arm.joints)
+            j['gripper'] = GRIPPER_OPEN     # closed fingers cover the bottom of the picture
+        self.arm.move(**j)
+        self.arm.wait(0.15)                 # let it stop shaking
+        img = self.cam.photo()
+        self.last_photo = self.record.photo(img, s=self.s, yaw=round(math.degrees(yaw)), pose=pose)
+        return img, dict(self.arm.joints)
 
     def on_table(self, uv, q, height=0.0):
         """Pixel -> base-frame xy on the table, or on a level plane `height` above it."""
         return self.eye.on_plane(uv, q, self.cfg['table_z'] + height)
 
-    def detect(self, img, labels):
-        """Detections of `labels` in a picture, best first: [{'label', 'conf', 'box', 'center'}]."""
-        url = '{}?classes={}&conf={}'.format(self.cfg['detector_url'], ','.join(labels).replace(' ', '%20'),
-                                             self.cfg['detector_conf'])
-        request = urllib.request.Request(url, data=cv2.imencode('.png', img)[1].tobytes())
-        try:
-            return json.load(urllib.request.urlopen(request, timeout=20))['detections']
-        except OSError as e:
-            raise Abort(f'no detector at {self.cfg["detector_url"]} ({e}); run host/detector_server.py')
+    def sonar(self, listen=0.3):
+        """Ultrasonic distance from the base to the rail's far end (m): the median of what comes in
+        over `listen` s, which drops the odd stray echo. None if the sensor isn't publishing.
+        Readings queued while the arm was moving (perhaps through the beam) arrive first, stamped
+        on arrival rather than when they were taken, so the first moment's are dropped."""
+        self.arm.wait(0.15)
+        start = time.time()
+        self.arm.wait(listen)
+        recent = [d for t, d in self.echoes if t >= start]
+        return float(np.median(recent)) if len(recent) >= 3 else None
 
     def views(self, targets):
         """(pose, yaw) to try: aimed at the expected base-frame points first, then a sweep."""
@@ -303,63 +142,89 @@ class Fetch:
         for x, y in sorted(targets, key=lambda p: abs(math.hypot(*p) - 0.30)):
             if x > 0.03:
                 aimed.append((LOOK_NEAR if math.hypot(x, y) < 0.27 else LOOK_FAR, math.atan2(y, x)))
-        return aimed + [(pose, yaw) for pose in (LOOK_FAR, LOOK_NEAR) for yaw in YAWS]
+        return aimed + [(pose, yaw) for pose in (LOOK_FAR, LOOK_NEAR) for yaw in self.sweep()]
 
-    def locate(self, max_jump=None):
-        """Rail position from whichever end tag can be seen. A reading more than max_jump from the
-        current estimate is taken for a misdetection and skipped."""
-        expected = [] if self.s is None else [(self.tag_x, tag - self.s) for tag in end_tags(self.rail_cfg)]
-        for pose, yaw in self.views(expected):
-            seen = self.look(pose, yaw)
-            if seen is None:
-                continue
-            img, q = seen
-            found = []
-            for uv in find_tags(img).values():
-                p = self.on_table(uv, q)
-                s = rail_position_from_tag(float(np.dot(p, rail_dir_in_base(self.rail, 0.0))), self.rail_cfg)
-                if max_jump is not None and abs(s - self.s) > max_jump:
-                    self.log(f'ignoring a tag reading of {s * 100:.0f} cm')
-                elif self.rail.s_min - 0.05 <= s <= self.rail.s_max + 0.05:
-                    found.append(s)
-                    self.tag_x = float(p[0])
-            if found:
-                self.s = self.rail.clamp(float(np.mean(found)))
+    def sweep(self):
+        """YAWS in order, starting from the end nearer where the arm points now."""
+        return YAWS if self.arm.joints.get('base', 0.0) <= 0 else YAWS[::-1]
+
+    def in_reach(self, x, y, what):
+        """Whether something seen at base-frame (x, y) is on the desk where the arm can reach it
+        from some rail position. Logs it if not."""
+        if REACH_X[0] <= x <= REACH_X[1]:
+            return True
+        self.log(f'ignoring a {what} at {x * 100:.0f}, {y * 100:.0f} cm: out of reach of the rail')
+        return False
+
+    def locate(self, tries=3):
+        """Rail position from the sonar. A reading outside the rail, or further from the last one
+        than the pushing since could explain, is something in the beam: wait and read again."""
+        for _ in range(tries):
+            d = self.sonar()
+            again = self.sonar()
+            if d is not None and again is not None and abs(again - d) > 0.01:
+                again = self.sonar()        # still settling, or a stale reading
+            d = again
+            s = None if d is None else self.rail.sonar_end - d
+            if s is None or not self.rail.s_min - 0.08 < s < self.rail.s_max + 0.08:
+                self.log(f'sonar reading of {d} m is off the rail; is something in the beam?')
+            elif self.s is not None and abs(s - self.s) > 0.12 + 1.5 * abs(self.pushed):     # short strokes overshoot
+                self.log(f'sonar says {s * 100:.0f} cm, too far from {self.s * 100:.0f} cm; is something in the beam?')
+            else:
+                self.s, self.pushed = self.rail.clamp(s), 0.0
                 self.log(f'rail position {self.s * 100:.1f} cm')
+                self.record.event('rail', s=self.s, distance=d)
                 return self.s
-        raise Abort('no rail tag in view (one flat on the table at each end of the rail?)')
+            self.arm.wait(0.5)
+        raise Abort('no rail position from the sonar (is the driver publishing rail_distance?)')
+
+    def in_base(self, p_desk, s=None):
+        return desk_to_base((*p_desk, 0.0), (*self.rail.base_xy(self.s if s is None else s), 0.0))[:2]
+
+    def in_desk(self, p_base):
+        return base_to_desk((*p_base, 0.0), (*self.rail.base_xy(self.s), 0.0))[:2]
+
+    # --- finding things ---------------------------------------------------
+    def detect(self, img, labels):
+        """Detections of `labels` in a picture, best first: [{'label', 'conf', 'box', 'center'}]."""
+        url = '{}?classes={}&conf={}'.format(self.cfg['detector_url'], ','.join(labels).replace(' ', '%20'),
+                                             self.cfg['detector_conf'])
+        request = urllib.request.Request(url, data=cv2.imencode('.png', img)[1].tobytes())
+        try:
+            found = json.load(urllib.request.urlopen(request, timeout=20))['detections']
+            self.record.event('detect', photo=getattr(self, 'last_photo', None), labels=labels, found=found)
+            return found
+        except OSError as e:
+            raise Abort(f'no detector at {self.cfg["detector_url"]} ({e}); run host/detector_server.py')
+
+    def stations(self):
+        """Rail positions to search from, nearest first: from each, the sweep covers about 25 cm
+        of rail either way, so one within 15 cm of another adds nothing."""
+        far = sorted((float(s) for s in np.arange(self.rail.s_min + 0.08, self.rail.s_max, 0.25)),
+                     key=lambda s: abs(s - self.s))
+        return [self.s] + [s for s in far if abs(s - self.s) > 0.15]
 
     def find_here(self, expected=None):
         """The object in the base frame, (x, y, turn), looking from where the arm stands. None if
         not seen. Where it is expected gets two looks: the detector is hit and miss on a pen."""
-        yaws = ([math.atan2(expected[1], expected[0])] * 2 if expected else []) + YAWS
+        yaws = ([math.atan2(expected[1], expected[0])] * 2 if expected else []) + self.sweep()
         for yaw in yaws:
             seen = self.look(LOOK_NEAR, yaw)
             found = self.item.see(self, *seen) if seen else None
             if found is None:
                 continue
             x, y, turn = found
+            if not self.in_reach(x, y, self.item.name):
+                continue
             self.log(f'{self.item.name} at {x * 100:.1f}, {y * 100:.1f} cm from the base, '
                      f'turned {math.degrees(turn):.0f} deg')
-            if self.s is not None:
-                remember(self.item.name, self.in_desk((x, y)))
+            remember(self.item.name, at=self.in_desk((x, y)))
             return found
         return None
 
-    def search(self):
-        """Look from here, then from stations along the rail. Returns the object in the base frame."""
-        p = self.find_here()
-        for s in np.arange(self.rail.s_min + 0.08, self.rail.s_max, 0.25):
-            if p is not None:
-                return p
-            self.move_to(float(s), tolerance=0.06)     # anywhere near the station will do
-            p = self.find_here()
-        if p is None:
-            raise Abort(f'{self.item.name} not found anywhere along the rail')
-        return p
-
     def find(self):
-        """The object in the base frame: where it was last left if that is remembered, else a search."""
+        """The object in the base frame: where it was last left first, if that is remembered,
+        then from stations along the rail."""
         last = recall(self.item.name).get('at')
         if last:
             self.log(f'last left the {self.item.name} at desk ({last[0] * 100:.0f}, {last[1] * 100:.0f}) cm')
@@ -371,84 +236,193 @@ class Fetch:
             if found is not None:
                 return found
             self.log("it isn't there any more; searching")
-        return self.search()
+        for s in self.stations():
+            self.move_to(s, tolerance=0.06)     # anywhere near the station will do
+            found = self.find_here()
+            if found is not None:
+                return found
+        raise Abort(f'{self.item.name} not found anywhere along the rail')
+
+    def container(self, label):
+        return self.cfg['containers'].get(label, {'height': 0.06, 'moves': False})
+
+    def container_in(self, label, pose, yaw):
+        """Desk xy of the middle of a container seen from one view, or None. Its box in the
+        picture covers the rim, so the middle is projected onto a plane partway up it."""
+        seen = self.look(pose, yaw)
+        boxes = self.detect(seen[0], [label]) if seen else []
+        x1, y1, x2, y2 = boxes[0]['box'] if boxes else (0, 0, 0, 0)
+        if boxes and y2 > 236 and pose is not LOOK_NEAR and min(x1, y1) >= 3 and x2 <= 316:
+            return self.container_in(label, LOOK_NEAR, yaw)     # too close for this view: look nearer
+        if not boxes or min(x1, y1) < 3 or x2 > 316 or y2 > 236:
+            return None         # not there, or cut off by the frame, so its middle is a guess
+        middle = self.on_table(boxes[0]['center'], seen[1], height=self.container(label)['height'] / 2)
+        if middle is None:
+            return None
+        if not self.in_reach(*middle, label):
+            return None
+        return self.in_desk(middle)
 
     def find_container(self, label):
-        """Desk xy of the middle of a container (a bowl), found by name. Its box in the picture
-        covers the rim, so the middle is projected onto a plane partway up it."""
+        """Desk xy of the middle of a container (a bowl), found by name."""
         last = recall(label).get('at')
-        stations = [self.s] + [float(s) for s in np.arange(self.rail.s_min + 0.08, self.rail.s_max, 0.25)]
-        for s in stations:
+        for s in self.stations():
             self.move_to(s, tolerance=0.06)
             aim = [self.in_base(last)] if last else []
             for pose, yaw in self.views(aim)[:len(aim) + len(YAWS)]:
-                seen = self.look(pose, yaw)
-                boxes = self.detect(seen[0], [label]) if seen else []
-                x1, y1, x2, y2 = boxes[0]['box'] if boxes else (0, 0, 0, 0)
-                if not boxes or min(x1, y1) < 3 or x2 > 316 or y2 > 236:
-                    continue        # not there, or cut off by the frame, so its middle is a guess
-                middle = self.on_table(boxes[0]['center'], seen[1], height=self.cfg['container_h'] / 2)
-                desk = self.in_desk(middle)
-                self.log(f'{label} at desk ({desk[0] * 100:.0f}, {desk[1] * 100:.0f}) cm')
-                remember(label, desk)
-                return desk
+                desk = self.container_in(label, pose, yaw)
+                if desk is not None:
+                    self.log(f'{label} at desk ({desk[0] * 100:.0f}, {desk[1] * 100:.0f}) cm')
+                    remember(label, at=desk)
+                    return desk
         raise Abort(f'{label} not found anywhere along the rail')
 
-    # --- moving -----------------------------------------------------------
-    def gait(self, delta, n):
-        """n push strokes back to back, each sweeping the pad `delta` m (sign = base direction)."""
-        L, ms = self.loco, self.cfg['gait']
-        pitch, z_dn, z_up = D(L['pad_pitch']), L['desk_z'] - L['press'], L['desk_z'] + L['lift']
-        a, b = stroke_points(delta, rail_dir_in_base(self.rail, 0.0), L['pad_r'], 2)
-        legs = [((*a, z_up), (*a, z_dn), ms['plant']), ((*a, z_dn), (*b, z_dn), ms['push']),
-                ((*b, z_dn), (*b, z_up), ms['lift']), ((*b, z_up), (*a, z_up), ms['back'])]
-        cycle = JointTrajectory(joint_names=list(k.IK_JOINTS))
-        t = 0.0
-        for p, q, leg_ms in legs:
-            steps = max(1, round(leg_ms / 100))
-            for i in range(1, steps + 1):
-                j = ik_fenced(*(u + (v - u) * i / steps for u, v in zip(p, q)), pitch)
+    def look_again(self, label, desk, tries=3):
+        """Where a container that may have moved (a hand) is now: desk xy, looking where it was.
+        Abort if it can't be seen: better to keep hold than to let go over nothing."""
+        for _ in range(tries):
+            for pose, yaw in self.views([self.in_base(desk)])[:2]:
+                now = self.container_in(label, pose, yaw)
+                if now is not None:
+                    self.log(f'{label} now at desk ({now[0] * 100:.0f}, {now[1] * 100:.0f}) cm')
+                    return now
+            self.arm.wait(1.0)
+        raise Abort(f'lost sight of the {label}; still holding the {self.item.name}')
+
+    # --- moving along the rail --------------------------------------------
+    def stroke(self, delta, s=None):
+        """Planted start and end of one stroke moving the base `delta` m from rail position s (now,
+        if None), and the pad's ground height under each: [(x, y, z on the ground, pitch)] x 2 in
+        the base frame."""
+        s = self.s if s is None else s
+        c = self.cfg['channel']
+        plan = channel_stroke(s, delta, c)
+        if plan is None:
+            raise Abort(f'nowhere in the channel to push from at {s * 100:.0f} cm')
+        side, start, end, on_bar = plan
+        z = c['desk_z'] + (c['crossbar_h'] if on_bar else 0.0)
+        return [(c['x'], side * d, z, pad_pitch(d, c)) for d in (start, end)]
+
+    def stroke_kind(self, delta):
+        """'push' if a stroke moving the base `delta` pushes the pad away from it, else 'pull'."""
+        plan = channel_stroke(self.s, delta, self.cfg['channel'])
+        return 'pull' if plan and plan[1] > plan[2] else 'push'
+
+    def gait(self, delta, n, eta=1.0):
+        """Up to n strokes back to back, each moving the pad up to `delta` m against the base (less
+        where the channel is short). The base moves under the pad, so the burst stops early where,
+        by the expected travel (eta per metre of stroke, give or take 2 cm), the same stroke would
+        land on an edge of the crossbar or past an end of the channel. Returns how far the pad
+        swept in all, signed like delta."""
+        c, ms, arc = self.cfg['channel'], self.cfg['gait'], self.cfg['return_arc']
+        (xa, ya, ground, pa), (xb, yb, _, pb) = self.stroke(delta)
+        sweep = math.copysign(math.dist((xa, ya), (xb, yb)), delta)
+        side, start, end, on_bar = channel_stroke(self.s, delta, c)
+        for i in range(1, n):
+            if floor_under(self.s + i * eta * sweep, side, start, end, c, 0.02) != on_bar:
+                n = i
+                break
+        press = c['press_pull'] if abs(ya) > abs(yb) else c['press']   # pulling, the tilted pad rides up
+
+        def leg_points(p, q, rise, steps):
+            for i in range(steps + 1):
+                x, y, z, pitch = (u + (v - u) * i / steps for u, v in zip(p, q))
+                j = ik_fenced(x, y, z + rise * math.sin(math.pi * i / steps), pitch)
                 if j is None:
                     raise Abort(f'gait leaves the workspace near y={q[1] * 100:.0f} cm (stroke too long?)')
-                t += leg_ms / steps
-                cycle.points.append(JointTrajectoryPoint(positions=[float(j[x]) for x in k.IK_JOINTS],
-                                                         time_from_start=duration(t)))
-        if abs(self.arm.joints['gripper'] - PAD_GRIPPER) > 0.15:
-            self.arm.close_gripper(ms=300, position=PAD_GRIPPER)
-        if self.arm.pose()[0] < 0.16:
-            self.arm.to_rest(500)       # tucked in from a look: there is no straight path out to the pad
-        self.arm.transfer(polar(*a, z_up, pitch), 800)
-        for _ in range(n):
-            self.arm.pub.publish(cycle)
-            self.arm.commanded.update(zip(k.IK_JOINTS, cycle.points[-1].positions))
-            self.arm.wait(t / 1000 + 0.08)
-        self.arm.go(polar(*a, L['desk_z'] + 0.04, pitch), 300, exact_pitch=True)    # clear of the desk
+                yield j
 
-    def move_to(self, s_goal, tolerance=None):
-        """Push to s_goal, or as near as the end stops allow. Between tag readings the position is
-        stroke odometry (eta x stroke)."""
+        def plan(lift):
+            """The stroke as two lists of (ms since the last point, joints): down and push, then up
+            and back. The pad tilts and reaches as it goes, so a leg takes as long as its busiest
+            joint needs to stay under max_speed. Points are evenly spaced in time: the board's
+            spline assumes so, and uneven spacing jerked."""
+            z_dn, z_up = ground - press, ground + lift
+            a_up, a_dn, b_dn, b_up = (xa, ya, z_up, pa), (xa, ya, z_dn, pa), (xb, yb, z_dn, pb), (xb, yb, z_up, pb)
+            legs = [(0, a_up, a_dn, ms['plant'], 0), (0, a_dn, b_dn, ms['push'], 0),
+                    (1, b_dn, b_up, ms['lift'], 0), (1, b_up, a_up, ms['back'], arc)]
+            halves = [[], []]
+            for half, p, q, leg_ms, rise in legs:
+                fine = list(leg_points(p, q, rise, 20))
+                fastest = max(max(abs(b[n] - a[n]) for n in k.IK_JOINTS) for a, b in zip(fine, fine[1:])) * 20
+                steps = max(1, math.ceil(max(leg_ms, 1000 * fastest / ms['max_speed']) / GAIT_DT))
+                halves[half] += [(GAIT_DT, j) for j in list(leg_points(p, q, rise, steps))[1:]]
+            return halves, z_up
+
+        # As high as it can lift: at 2 cm the tilted pad caught the crossbar on its way back, but
+        # out at the far end, or planted on the crossbar, 3 cm can be out of reach.
+        lifts = [c['lift'], 0.025, 0.02]
+        for lift in lifts:
+            try:
+                halves, z_up = plan(lift)
+                break
+            except Abort:
+                if lift == lifts[-1]:
+                    raise
+        # Each half stroke is its own trajectory, so it fits in one packet: a trajectory sent as
+        # several packets overflowed the board's 256-byte serial buffer and never started.
+        if max(map(len, halves)) > MAX_POINTS:
+            raise Abort(f'half a stroke needs {max(map(len, halves))} points; the board takes {MAX_POINTS} at once')
+
+        # Swing round in joint space, high over the channel (a Cartesian path out there took
+        # 4.5 s), setting the gripper as a pad on the way. Then let the base servo settle (at
+        # speed it lagged and the pad came down on the rail) and go straight down. Out at the far
+        # end the stroke's pitch can't be reached up there, so going down may turn the wrist a
+        # long way: it is timed by that.
+        self.arm.move(gripper=PAD_GRIPPER, **solve(xa, ya, CARRY_Z, pa))
+        self.arm.wait(0.2)
+        self.arm.go(polar(xa, ya, z_up, pa))
+        cycle = halves[0] + halves[1]
+        peak = max(max(abs(b[1][n] - a[1][n]) for n in k.IK_JOINTS) / (b[0] / 1000) for a, b in zip(cycle, cycle[1:]))
+        for _ in range(n):
+            self.arm.report('stroke', sum(dt for dt, _ in cycle), peak)
+            for half in halves:
+                trajectory, t = JointTrajectory(joint_names=list(k.IK_JOINTS)), 0.0
+                for dt, j in half:
+                    t += dt
+                    trajectory.points.append(JointTrajectoryPoint(positions=[float(j[x]) for x in k.IK_JOINTS],
+                                                                  time_from_start=duration(t)))
+                self.arm.pub.publish(trajectory)
+                self.arm.commanded.update(half[-1][1])
+                self.arm.wait(t / 1000 + 0.03)
+        self.arm.go(polar(xa, ya, z_up + 0.04, pa))    # clear of the desk; any pitch will do
+        if ya > 0.05:
+            self.arm.to_rest()          # out of the sonar's beam, which runs along the left
+        return sweep * n
+
+    def move_to(self, s_goal, tolerance=None, good=None):
+        """Push to s_goal, or as near as the end stops allow, measuring after every burst. Stops
+        early wherever good() says the job can be done from (an overshoot needn't be undone)."""
         s_goal, tolerance = self.rail.clamp(s_goal), tolerance or self.cfg['tolerance']
-        fix, pushed, stalls = self.s, 0.0, 0    # last tag reading, metres of stroke since, bursts that went nowhere
-        for _ in range(12):
-            step = next_step(s_goal - self.s, pushed != 0.0, tolerance, self.cfg['look_within'])
-            if step == 'done':
+        stalls = 0      # bursts in a row that went nowhere
+        for i in range(12):
+            if i and good and good():
                 return
-            if step == 'look':
-                moved = self.locate(max_jump=0.12 + 0.6 * abs(pushed)) - fix
-                if abs(pushed) > 0.05 and moved / pushed < 0.2:
-                    stalls += 1
-                    if stalls == 2 and self.at_end_stop(pushed):
-                        return
-                elif abs(pushed) > 0.05:
-                    # Clean runs gave 0.46-0.63. Clamped so one stuck or misread burst can't skew it.
-                    stalls, self.eta = 0, min(0.8, max(0.35, 0.5 * self.eta + 0.5 * moved / pushed))
-                fix, pushed = self.s, 0.0
-                continue
-            delta, n = burst(s_goal - self.s, self.eta, self.loco['stroke_max'], self.cfg['max_strokes'])
+            err = s_goal - self.s
+            # Within tolerance, or so close that the shortest stroke would overshoot by more.
+            longest = self.cfg['channel']['far'] - self.cfg['channel']['near']
+            kind = self.stroke_kind(math.copysign(longest, err))
+            eta = self.eta[kind]
+            if abs(err) < max(tolerance, 0.5 * eta * STROKE_MIN):
+                return
+            delta, n = burst(err, eta, longest, self.cfg['max_strokes'], STROKE_MIN)
+            if self.stroke_kind(delta) != kind:         # a shorter stroke can fit on the other side
+                kind = self.stroke_kind(delta)
+                eta = self.eta[kind]
+                delta, n = burst(err, eta, longest, self.cfg['max_strokes'], STROKE_MIN)
             self.log(f'{n} x {delta * 100:+.0f} cm strokes toward {s_goal * 100:.0f} cm')
-            self.gait(delta, n)
-            self.s = self.rail.clamp(self.s + self.eta * delta * n)
-            pushed += delta * n
+            before = self.s
+            self.pushed = swept = self.gait(delta, n, eta)
+            moved = self.locate() - before
+            self.record.event('burst', goal=s_goal, strokes=n, stroke=delta, swept=swept, moved=moved)
+            if moved / swept < 0.2:
+                stalls += 1
+                if stalls == 2 and self.at_end_stop(delta):
+                    return
+            else:
+                # Clamped so one stuck burst can't skew it.
+                stalls = 0
+                self.eta[kind] = min(1.5, max(0.3, 0.5 * eta + 0.5 * moved / swept))
         raise Abort(f'stuck near {self.s * 100:.0f} cm, wanted {s_goal * 100:.0f} cm')
 
     def at_end_stop(self, pushed):
@@ -463,9 +437,21 @@ class Fetch:
         self.log(f'end stop at {self.s * 100:.0f} cm')
         return True
 
-    # --- hands ------------------------------------------------------------
-    def grasp_plan(self, x, y, z, comfort=True):
-        pitch = reachable(x, y, z, comfort=comfort)
+    # --- picking and placing ----------------------------------------------
+    def reaches(self, x, y, z):
+        """Whether the object can be put at base-frame (x, y), height z: set down within the band
+        where picks have worked, or dropped from above anywhere in reach. The same check put_here
+        makes, approach and lift included."""
+        try:
+            self.grasp_plan(x, y, z, comfort=z < self.cfg['table_z'] + 0.05, steep=z < self.cfg['table_z'] + 0.05)
+            return True
+        except Abort:
+            return False
+
+    def grasp_plan(self, x, y, z, comfort=True, steep=True):
+        """Pitch to reach (x, y, z) at: the steepest (best for grasping and setting down), or with
+        steep=False the least strained. Abort if the way in or out can't be done."""
+        pitch = reachable(x, y, z, comfort=comfort) if steep else easiest(x, y, z)
         if pitch is None:
             raise Abort(f'({x * 100:.0f}, {y * 100:.0f}) cm from the base is out of reach')
         r, yaw, zz, p = polar(x, y, z, pitch, BACKOFF)
@@ -473,6 +459,85 @@ class Fetch:
         if solve(r * math.cos(yaw), r * math.sin(yaw), zz, p) is None or solve(x, y, z + LIFT, pitch) is None:
             raise Abort(f'no approach to ({x * 100:.0f}, {y * 100:.0f}) cm')
         return pitch
+
+    def askew(self, x, y, turn):
+        """How far askew (objects.askew) the fingers would close on the object at base-frame (x, y),
+        turned `turn`, grasping it the way pick_here does."""
+        pitch = reachable(x, y, self.item.grasp_z, comfort=False)
+        off = skew(math.atan2(y, x), turn, self.item.period)
+        return abs(off) if pitch is None else askew(off, pitch, self.item.max_tilt)
+
+    def strain(self, x, y, z, comfort=False, steep=True):
+        """Strain (reachability.strain) of reaching base-frame (x, y, z) as grasp_plan would, None if
+        out of reach."""
+        pitch = reachable(x, y, z, comfort=comfort) if steep else easiest(x, y, z)
+        if pitch is None:
+            return None
+        # The steepest pitch that works sits where the arm just runs out of reach, so its strain
+        # jumps around from one point to the next: cost the best within 15 deg of it instead.
+        near = [strain(x, y, z, pitch + D(d)) for d in range(0, 16, 5)] if steep else [strain(x, y, z, pitch)]
+        return min(v for v in near if v is not None)
+
+    def to_go(self, s):
+        """Rough cost, in metres of base travel, of finishing from rail position s with the object
+        in hand: the strain of putting it at the goal if that can be done from there, else the
+        rail still to cover and the set-downs that will take (hop_gain apart, hop_cost each).
+
+        "Can be done from there" means from anywhere within the rail tolerance of s, since that
+        is as close as the base is brought: aiming at the edge of the stretch the goal can be
+        reached from, it landed just outside and hopped again."""
+        place, z = self.goal
+        if getattr(self, '_done_from', (None,))[0] != self.goal:
+            rails = np.round(np.arange(self.rail.s_min, self.rail.s_max + 1e-9, 0.01), 3)
+            # Not from the edge of reach: dropping at full stretch is shaky.
+            ok = {r for r in rails if self.reaches(*self.in_base(place, r), z)
+                  and math.hypot(*self.in_base(place, r)) <= self.cfg['drop_reach']}
+            tol = int(round(self.cfg['tolerance'] * 100))
+            inside = [r for r in rails if all(round(r + i / 100, 3) in ok for i in range(-tol, tol + 1)
+                                              if self.rail.s_min <= r + i / 100 <= self.rail.s_max)]
+            self._done_from = (self.goal, inside or sorted(ok))
+        done_from, c = self._done_from[1], self.cfg
+        left = min((abs(s - r) for r in done_from), default=1.0)
+        if left < 0.005:
+            return c['strain_weight'] * self.strain(*self.in_base(place, s), z, steep=z < c['table_z'] + 0.05)
+        return c['hop_cost'] + left * (1 + c['hop_cost'] / c['hop_gain'])
+
+    def done_here(self):
+        """Whether the goal can be put from where the base is, without full stretch."""
+        place, z = self.goal
+        goal = self.in_base(place)
+        return self.reaches(*goal, z) and math.hypot(*goal) <= self.cfg['drop_reach']
+
+    def stance(self, desk, turn):
+        """Rail position to grasp the object from, the cheapest by base travel, the strain of the
+        grasp, and what is left to do from there (to_go). Lined up well enough for the wrist to do
+        the rest, or failing that the best lined up."""
+        best, here, w = None, None, self.cfg['strain_weight']
+        for s in sorted({*np.round(np.arange(self.rail.s_min, self.rail.s_max + 1e-9, 0.01), 3), self.s}):
+            x, y = self.in_base(desk, s)
+            pick = self.strain(x, y, self.item.grasp_z)
+            if pick is None or math.hypot(x, y) < self.cfg['see_from']:
+                continue
+            # The base stops within about half the tolerance: the grasp has to work there too.
+            m = self.cfg['tolerance'] / 2
+            if any(reachable(*self.in_base(desk, s + d), self.item.grasp_z, comfort=False) is None for d in (-m, m)):
+                continue
+            off = self.askew(x, y, turn)
+            cost = abs(s - self.s) + w * pick
+            if off > self.item.max_skew:
+                cost += 10 * off
+            if self.goal:
+                cost += self.to_go(s)
+            if best is None or cost < best[0]:
+                best = (cost, float(s))
+            if abs(s - self.s) < 0.005:
+                here = cost
+        if best is None:
+            raise Abort(f'the {self.item.name} is too far from the rail')
+        # Not worth a move for a few cm of cost: every move costs time and some error.
+        if here is not None and here <= best[0] + self.cfg['stay_within']:
+            return float(self.s)
+        return best[1]
 
     def pick_here(self, x, y, turn):
         z, r = self.item.grasp_z, math.hypot(x, y)
@@ -486,64 +551,37 @@ class Fetch:
         pitch = self.grasp_plan(x, y, z, comfort=False)
         roll, rise = roll_for(skew(math.atan2(y, x), turn, self.item.period), pitch, self.item.max_tilt)
         z += rise
-        self.arm.to_rest(1000)
-        self.arm.open_gripper()
+        self.arm.move(400, gripper=GRIPPER_OPEN, wrist_roll=roll)
         self.arm.transfer(polar(x, y, z, pitch, BACKOFF))
-        self.arm.move(400, wrist_roll=roll)
-        self.arm.go(polar(x, y, z, pitch), 800)
+        self.arm.go(polar(x, y, z, pitch))
         command, held_below = grip_for(self.item.width, self.item.squeeze)
         self.arm.close_gripper(position=command)
         self.arm.wait(0.4)
         contact = self.arm.joints['gripper']
         self.log(f'{self.item.width * 1000:.0f} mm wide: gripper told {command:.2f} rad, stopped at {contact:.2f}')
+        self.record.event('grasp', at=(x, y), s=self.s, width=self.item.width, command=command, contact=contact,
+                          held=contact <= held_below)
         if contact > held_below:
             self.arm.open_gripper()
-            self.arm.go(polar(x, y, z, pitch, BACKOFF), 600)
-            self.arm.move(400, wrist_roll=0.0)
+            self.arm.go(polar(x, y, z, pitch, BACKOFF))
             self.arm.to_rest()
             raise Missed('gripper closed on nothing')
-        self.arm.go(polar(x, y, z + LIFT, pitch), 700)
-        self.arm.move(400, wrist_roll=0.0)
-        self.arm.to_rest()
+        self.arm.go(polar(x, y, z + LIFT, pitch))
         self.holding = True
-        remember(self.item.name, None)
+        remember(self.item.name, at=None)
 
     def put_here(self, x, y, drop_from=None):
         """Set the object down at base-frame (x, y), or let go of it `drop_from` m above the desk."""
         z = self.item.grasp_z + 0.01 if drop_from is None else self.cfg['table_z'] + drop_from
-        pitch = self.grasp_plan(x, y, z)
+        pitch = self.grasp_plan(x, y, z, comfort=drop_from is None, steep=drop_from is None)   # as reaches()
         self.arm.transfer(polar(x, y, z, pitch))
         self.arm.open_gripper()
         self.holding = False
-        remember(self.item.name, self.in_desk((x, y)))
         if drop_from is None:
-            self.arm.go(polar(x, y, z, pitch, BACKOFF), 600)
-        self.arm.to_rest()
-
-    def in_base(self, p_desk):
-        return desk_to_base((*p_desk, 0.0), (*self.rail.base_xy(self.s), 0.0))[:2]
-
-    def in_desk(self, p_base):
-        return base_to_desk((*p_base, 0.0), (*self.rail.base_xy(self.s), 0.0))[:2]
-
-    # --- the task ---------------------------------------------------------
-    def stance(self, desk, turn):
-        """Rail position to grasp the object from: the nearest one where it is in reach and lined
-        up well enough for the wrist to do the rest. If none is, the best lined up."""
-        best = None
-        for s in np.arange(self.rail.s_min, self.rail.s_max + 1e-9, 0.01):
-            x, y, _ = desk_to_base((*desk, 0.0), (*self.rail.base_xy(s), 0.0))
-            if reachable(x, y, self.item.grasp_z, comfort=False) is None:
-                continue
-            off = abs(skew(math.atan2(y, x), turn, self.item.period))
-            cost = abs(s - self.s) + max(0.0, math.hypot(x, y) - 0.28)
-            if off > self.item.max_skew:
-                cost += 10 * off
-            if best is None or cost < best[0]:
-                best = (cost, float(s))
-        if best is None:
-            raise Abort(f'the {self.item.name} is too far from the rail')
-        return best[1]
+            remember(self.item.name, at=self.in_desk((x, y)))
+        else:       # in a bowl (or a hand): not somewhere on the desk to look for it next time
+            remember(self.item.name, inside=self.into)
+        self.arm.go(polar(x, y, z + LIFT, pitch))
 
     def pick(self, found, tries=3):
         """Stand where the object (x, y, turn in the base frame) can be grasped and pick it,
@@ -552,48 +590,97 @@ class Fetch:
             for _ in range(3):
                 desk = self.in_desk(found[:2])
                 s_pick = self.stance(desk, found[2])
-                if abs(s_pick - self.s) < self.cfg['tolerance']:
+                if s_pick == self.s:        # stance only says so if it can be picked from here
                     break
-                self.move_to(s_pick)
-                found = self.find_here(self.in_base(desk)) or self.search()
+                close = abs(s_pick - self.s) < self.cfg['tolerance']
+                if close and self.strain(*found[:2], self.item.grasp_z) is not None:
+                    break           # a move this short would land about as far off again
+                self.move_to(s_pick, tolerance=0.02 if close else None,
+                             good=lambda: self.stance(desk, found[2]) == self.s)
+                found = self.find_here(self.in_base(desk)) or self.find()
             try:
                 return self.pick_here(*found)
             except Missed:
                 if attempt == tries - 1:
                     raise
                 self.log('missed; looking again')
-                found = self.find_here(found[:2]) or self.search()
+                found = self.find_here(found[:2]) or self.find()
 
-    def carry_to(self, place, drop_from=None):
-        """Put the held object at desk xy `place`, hopping along the rail if it is out of reach."""
-        z = self.item.grasp_z + 0.01 if drop_from is None else self.cfg['table_z'] + drop_from
-        while True:
+    def next_drop(self):
+        """Where to set the held object down to get it closer to the goal, (desk xy, turn): the
+        gripper is also the push pad, so nothing is carried while the base moves.
+
+        Every spot it can be set down from here is weighed with every rail position it could be
+        picked up again from, by base travel, the strain of both grasps, and what is left to do
+        from there (to_go). A pen is set down lined up with the arm, so it has to be picked up
+        from where it doesn't look too far askew."""
+        place = self.goal[0]
+        w, rails = self.cfg['strain_weight'], np.arange(self.rail.s_min, self.rail.s_max + 1e-9, 0.01)
+        set_z, best = self.item.grasp_z + 0.01, None
+        for r in np.arange(self.cfg['see_from'], 0.30, 0.02):      # where it can be seen again
+            for yaw in np.radians(np.arange(-80, 81, 10)):
+                x, y = r * math.cos(yaw), r * math.sin(yaw)
+                desk = self.in_desk((x, y))
+                if x < self.cfg['drop_min_x'] or math.dist(desk, place) < self.cfg['drop_clear'] \
+                        or not self.reaches(x, y, set_z):
+                    continue
+                put = self.strain(x, y, set_z, comfort=True)
+                for s in rails:
+                    bx, by = self.in_base(desk, s)
+                    pick = self.strain(bx, by, self.item.grasp_z)
+                    if pick is None or math.hypot(bx, by) < self.cfg['see_from'] \
+                            or self.askew(bx, by, yaw) > self.item.max_skew:
+                        continue
+                    cost = abs(s - self.s) + w * (put + pick) + self.to_go(s)
+                    if best is None or cost < best[0]:
+                        best = (cost, desk, yaw)
+        if best is None or best[0] >= self.to_go(self.s):
+            raise Abort(f'nowhere to set the {self.item.name} down that gets it closer')
+        return best[1], best[2]
+
+    def carry(self, drop_from=None):
+        """Put the held object at the goal, hopping it along the rail if it is out of reach."""
+        place, z = self.goal
+        for _ in range(self.cfg['max_hops'] + 1):
             goal = self.in_base(place)
-            if reachable(*goal, z) is not None:
+            if self.done_here() and self.into and self.container(self.into)['moves']:
+                place = self.look_again(self.into, np.array(place) + [self.cfg['drop_in'], 0.0]) \
+                    - [self.cfg['drop_in'], 0.0]
+                self.goal = (tuple(place), z)
+                goal = self.in_base(place)
+            if self.done_here():
                 self.put_here(*goal, drop_from=drop_from)
-                self.log('placed')
+                self.arm.to_rest()
+                self.log('done')
                 return
-            drop, s_next = hop(self.s, rail_target_for((*place, z), self.rail, self.s), self.rail,
-                               self.cfg['hop_x'], self.item.step)
+            drop, turn = self.next_drop()
             self.put_here(*self.in_base(drop))
-            self.move_to(s_next)
-            self.pick(self.find_here(self.in_base(drop)) or self.search())
+            # Go straight to where it will be picked up from, and look for it only there.
+            self.move_to(self.stance(drop, turn), good=lambda: self.stance(drop, turn) == self.s)
+            self.pick(self.find_here(self.in_base(drop)) or self.find())
+        raise Abort(f'still out of reach after {self.cfg["max_hops"]} set-downs')
 
+    # --- the task ---------------------------------------------------------
     def run(self, place=None, into=None):
         """Fetch the object to desk xy `place`, or drop it into the container called `into`."""
         drop_from = self.cfg['drop_from'] if into else None
         # A run that stopped with the object in the gripper left a note. Believe it unless the
         # gripper has been opened since.
         note = recall(self.item.name)
-        self.holding = 'at' in note and note['at'] is None and self.arm.joints['gripper'] > -0.5
+        self.holding = 'at' in note and note['at'] is None and self.arm.joints['gripper'] > 0.45
         self.locate()
+        self.into = into
         if into:
-            place = self.find_container(into)
-        elif rail_target_for((*place, self.item.grasp_z), self.rail, 0.0) is None:
+            bowl = self.find_container(into)
+            # Aim a little to the near side of the middle: the bowl is wide, the arm's reach isn't.
+            place = np.array(bowl) - [self.cfg['drop_in'], 0.0]
+        z = self.item.grasp_z + 0.01 if drop_from is None else self.cfg['table_z'] + drop_from
+        if rail_target_for((*place, z), self.rail, self.s) is None:
             raise Abort('no rail position reaches the place point')
+        self.goal = (tuple(place), z)
         if not self.holding:
             self.pick(self.find())
-        self.carry_to(place, drop_from)
+        self.carry(drop_from)
 
 
 def main():
