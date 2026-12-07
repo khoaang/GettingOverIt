@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Getting Over It</title>
+  <link rel="stylesheet" href="https://cdn.simplecss.org/simple.min.css">
+  <style>
+    .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Getting Over It</h1>
+    <p>A robot arm that walks itself along a desk rail<br>
+    EECS C106A final project, Fall 2026<br>
+    Michael Li, Yucheng Yang, Marco Ma, Khoa Nguyen</p>
+  </header>
+  <main>
+      <section>
+        <h2>Purpose</h2>
+        <p>A robot bolted to one spot can only tidy the part of a desk it can reach. We mounted a LeArm on a passive rail along the desk edge. By planting its gripper on the tabletop and pushing, the arm slides its own base toward the next object.</p>
+        <p>Our task is to find a pen anywhere on the desk and drop it into a bowl, which may be at the other end of the rail. If the bowl is out of reach, the arm sets the pen down partway, moves itself along, and picks the pen up again.</p>
+        <!-- Add the demo video here: <video controls preload="metadata" src="media/demo.mp4"></video> -->
+      </section>
+      <section>
+        <h2>Hardware</h2>
+        <p>A Hiwonder LeArm AI rides on a carriage along a passive rail at the desk edge. The rail is open in the middle, and the arm pushes inside this 10 cm channel, right beside its own base. A K210 camera on the wrist moves with the gripper, and an ultrasonic sensor on the base looks along the rail.</p>
+        <p>The arm, its ESP32 board, the camera and the sensor are Hiwonder parts. We added on-board trajectory playback and the sensor readout to Hiwonder's board firmware, and wrote everything else.</p>
+        <!-- Add photos of the carriage on the rail and of the camera on the gripper. -->
+      </section>
+      <section><h2>Sensing</h2>
+        <p>The ultrasonic sensor measures how far it is to the end of the rail, and that tells us where the carriage is. We take a reading after each round of pushes, once the arm has moved out of the beam. The median of a few readings filters out stray echoes.</p>
+        <p>For objects, the wrist camera takes a photo and YOLO-World, running on a laptop GPU, returns a box for "pen" or "bowl". We project pixels onto the desk through the camera model and the arm's forward kinematics (Labs 3 and 6), so we can locate an object from wherever the arm happens to be. Inside the pen's box we fit a line to get its direction and width. Those set the wrist roll and how far to close the gripper.</p>
+        <div class="pair">
+          <figure>
+            <img src="media/wrist-pen.jpg" width="320" height="240" loading="lazy" alt="A pen on the desk, seen from the wrist camera.">
+            <figcaption>Wrist camera: the pen, found by name.</figcaption>
+          </figure>
+          <figure>
+            <img src="media/wrist-bowl.jpg" width="320" height="240" loading="lazy" alt="The bowl with a pen in it, seen from the wrist camera.">
+            <figcaption>Wrist camera: the bowl, with the pen from the run before.</figcaption>
+          </figure>
+        </div>
+      </section>
+      <section><h2>Planning</h2>
+        <p>We solve inverse kinematics for every pose before anything moves (Lab 5). To keep the arm away from full extension, we score poses with Yoshikawa's manipulability, &radic;det(<i>J</i><i>J</i><sup>T</sup>) (Lab 7). With the gripper pitch fixed by the task, det&nbsp;<i>J</i> = <i>r</i>&nbsp;<i>L</i><sub>2</sub>&nbsp;<i>L</i><sub>3</sub>&nbsp;sin&nbsp;&theta;<sub>elbow</sub>, so the elbow angle carries most of it.</p>
+        <p>The gripper also acts as the push pad, so the arm cannot hold the pen while it moves. When the bowl is out of reach, the planner tests every spot where it could put the pen down, and every rail position where it could pick the pen up again. Each option gets a score from base travel, manipulability and a guess at the work left, and a set-down has to make progress. In practice the pen goes down once, close to the bowl.</p>
+      </section>
+      <section><h2>Actuation</h2>
+        <ol>
+          <li>Close the gripper into a pad and move it above the rail's channel, beside the base.</li>
+          <li>Lower the pad until it presses into the desk.</li>
+          <li>Sweep the pad along the rail. The pad stays planted, so the base slides the other way.</li>
+          <li>Lift the pad and return to the start pose.</li>
+          <li>Measure the new rail position and decide whether another stroke is needed.</li>
+        </ol>
+        <p>Pushing away from the base works better than pulling toward it, since pulls slip, and a stroke stays fully on or off the crossbar in the middle of the rail. Strokes run back to back, then the sonar checks where the base ended up. How far the base moves per stroke is learned as it goes.</p>
+        <p>Every arm motion is timed by its busiest joint and kept under 1.8 rad/s, so the arm moves at the same pace everywhere. The board plays each motion back as a spline (Lab 7).</p>
+      </section>
+      <section><h2>Changes from the proposal</h2>
+        <p>We started with AprilTags at the ends of the rail. At the wrist camera's resolution they were missed about half the time, so we switched to the ultrasonic sensor, which gives the position directly. We also dropped the overhead camera and the separate ROS action servers for a single task script, which was much easier to debug on the robot.</p>
+      </section>
+      <section><h2>Evaluation</h2>
+        <p>Every run is recorded: each photo, detection, grasp, sonar reading and motion. On 6 December, 25 of 25 grasps closed on the pen. With the pen at one end of the desk and the bowl at the other, the final version finished in 85 s with one set-down. Earlier versions took between 63 and 238 s.</p>
+        <p>We still plan to vary the starting positions and record three measures.</p>
+        <dl>
+          <dt>Rail stopping error</dt><dd>Distance between the target and the final carriage position, measured by hand, in centimeters.</dd>
+          <dt>Pickup success</dt><dd>Trials in which the pen clears the desk and stays in the gripper during the lift, divided by pickup attempts.</dd>
+          <dt>Delivery success</dt><dd>Trials ending with the pen inside the bowl, divided by full attempts, with the time each took.</dd>
+        </dl>
+        <!-- Add trial counts, measured errors, and observations once testing is complete. -->
+      </section>
+      <section>
+        <h2>Team</h2>
+        <p><b>Michael Li</b>. Mechanical engineering and computer science. Michael’s interests include robotics and computer vision, with experience in fabrication and software development.</p>
+        <p><b>Yucheng Yang</b>. Mechanical engineering. Yucheng is interested in controls and automated robotic processes.</p>
+        <p><b>Marco Ma</b>. Mechanical engineering and EECS. Marco is interested in systems that combine hardware and software.</p>
+        <p><b>Khoa Nguyen</b>. EECS and linguistics. Khoa’s interests include embedded systems and human–robot interaction.</p>
+      </section>
+  </main>
+  <footer>University of California, Berkeley</footer>
+</body>
+</html>

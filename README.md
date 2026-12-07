@@ -31,6 +31,7 @@ wrist, NumPy for numerical computations.
 | `goi_bringup` | `config/` (driver, fetch, rail), `launch/robot.launch.py` |
 | `host/` | `detector_server.py`: YOLO-World, HTTP on port 8091 |
 | `firmware/` | ESP32 firmware for the LeArm board (see `firmware/README.md`) |
+| `report/` | Project report page |
 
 How it works: `docs/ARCHITECTURE.md`.
 
