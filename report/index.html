@@ -19,14 +19,17 @@
   <p>EECS C106A, Fall 2026, UC Berkeley</p>
   <p class="mt-4">
     <a class="button is-dark is-rounded" href="https://github.com/khoaang/GettingOverIt">Code</a>
-    <!-- <a class="button is-dark is-rounded" href="media/demo.mp4">Video</a> -->
+    <a class="button is-dark is-rounded" href="media/demo.mp4">Video</a>
   </p>
 </section>
 
 <section class="section pt-0">
 <div class="content">
 
-  <!-- Demo video goes here: <video controls preload="metadata" src="media/demo.mp4" width="100%"></video> -->
+  <figure>
+    <video controls preload="metadata" src="media/demo.mp4" width="100%"></video>
+    <figcaption>Pen to bowl.</figcaption>
+  </figure>
 
   <h2>Abstract</h2>
   <p>A desk arm can only reach about 30 cm. We put a Hiwonder LeArm on an unpowered rail along the desk edge and had it move itself: it closes its gripper, presses it into the desk and pushes, and the carriage rolls the other way. The same gripper then picks things up. Our demo task is to find a pen and drop it in a bowl that may be at the far end of the 79 cm rail. When the bowl is out of reach the arm puts the pen down closer to it, moves, and picks it up again, since it can't hold the pen and push at the same time.</p>
@@ -34,7 +37,26 @@
   <h2>Hardware</h2>
   <p>The LeArm has five joints and a gripper on bus servos, driven by an ESP32 board. Hiwonder also makes the K210 camera we mounted on the wrist and the ultrasonic sensor on the base, which points along the rail. The rail has an open channel down the middle, 10 cm wide, with a crossbar halfway along, and that channel is where the arm pushes.</p>
   <p>We changed Hiwonder's board firmware in two ways: it plays back a whole trajectory on the board, interpolated with a Catmull-Rom spline at 50 Hz, and it reads the ultrasonic sensor over I2C. Everything else (driver, kinematics, planning, vision) is our code.</p>
-  <!-- Photos of the carriage on the rail and of the camera on the gripper go here. -->
+  <div class="columns">
+    <div class="column">
+      <figure>
+        <img src="media/arm-on-rail.jpg" alt="The LeArm on its carriage on the rail.">
+        <figcaption>The arm on its carriage. The ultrasonic sensor, lit blue, points along the rail.</figcaption>
+      </figure>
+    </div>
+    <div class="column">
+      <figure>
+        <img src="media/rail.jpg" alt="The arm and the rail, seen along the desk.">
+        <figcaption>Looking along the rail. The arm pushes in the open channel beside the carriage.</figcaption>
+      </figure>
+    </div>
+    <div class="column">
+      <figure>
+        <img src="media/wrist-camera.jpg" alt="The K210 camera on the wrist, its screen showing the camera view.">
+        <figcaption>The K210 on the wrist. Its screen shows what the camera sees.</figcaption>
+      </figure>
+    </div>
+  </div>
 
   <h2>Sensing</h2>
   <p>Rail position comes from the ultrasonic sensor: distance to the end of the rail, subtracted from a calibrated offset. We take the median over 0.3 s, twice, and wait until the arm is out of the beam first, because a reading taken mid-stroke can be the arm's own wrist.</p>
