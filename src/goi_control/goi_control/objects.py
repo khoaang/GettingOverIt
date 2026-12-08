@@ -2,13 +2,16 @@
 
     Cube(cfg).see(fetch, img, joints)    # (x, y, turn) in the base frame, or None
     Rod('pen', cfg).see(...)             # the same, found by name with the detector
+    Block('airpods', cfg).see(...)       # the same, for something boxy listed in fetch.yaml
+    item_for(name, cfg)                  # whichever of those the name means
     roll_for(skew(approach, turn, period), pitch, max_tilt)   # wrist roll to square the fingers
     grip_for(width, squeeze)             # gripper command, and the angle that means "holding"
 """
 import math
 
 import numpy as np
-from goi_perception.wrist_cam import find_cube, find_rod
+import cv2
+from goi_perception.wrist_cam import find_block, find_cube, find_rod, find_white
 
 HALF_OPEN = 0.03        # fingertip to gripper centreline with the gripper open, m
 # Gap between the fingertips = 2 FINGER sin(SHUT - gripper angle). Fitted to the gripper open
@@ -60,6 +63,77 @@ class Rod:
         width = ends[2] * np.linalg.norm(b - a) / math.hypot(*np.subtract(ends[1], ends[0]))
         self.width = min(0.012, max(0.006, width))
         return float((a + b)[0] / 2), float((a + b)[1] / 2), math.atan2(*(b - a)[::-1]) % math.pi
+
+
+class Block:
+    """Something small and boxy lying flat (an earbuds case), found by name and sized in fetch.yaml
+    (things). Looks the same every half turn, and is grasped across its width, along its length.
+
+    The detector says roughly where it is, or failing that (it doesn't know an AirPods case) a
+    white thing with the right footprint does. From the side its height hides which way it lies,
+    so the arm then looks straight down on it: the outline from there is its footprint."""
+    period = math.pi
+    over = 0.10             # fingertip height for the look from above, m: the camera is 10 cm higher
+
+    def __init__(self, name, cfg):
+        thing = cfg['things'][name]
+        self.name, self.labels = name, thing['labels']
+        self.width, self.length, self.height = thing['width'], thing['length'], thing['height']
+        self.grasp_z, self.max_tilt = cfg['table_z'] + self.height / 2, 0.01
+        self.max_skew = math.radians(25)        # further round, it is wider than the open gripper
+        self.squeeze = 0.2                      # hard and smooth
+
+    def see(self, fetch, img, q):
+        boxes = fetch.detect(img, self.labels)
+        rough = fetch.on_table(boxes[0]['center'], q, self.height / 2) if boxes else None
+        if rough is None:
+            rough = self.white_one(fetch, img, q)
+        if rough is None:
+            return None
+        r, yaw = math.hypot(*rough), math.atan2(rough[1], rough[0])
+        seen = fetch.look((r - fetch.eye.up, self.over, -math.pi / 2), yaw)
+        if seen is None:        # too far out to get above: closer in it gets a proper look
+            return float(rough[0]), float(rough[1]), yaw % math.pi
+        return self.from_above(fetch, *seen, rough)
+
+    def white_one(self, fetch, img, q):
+        """Base-frame xy of a white thing in the picture whose top, projected onto a plane at its
+        height, is about this size (paper is bigger, the shine on the desk isn't white), or None."""
+        for hull in find_white(img):
+            pts = [fetch.on_table(uv, q, self.height) for uv in hull]
+            if any(p is None for p in pts):
+                continue
+            (cx, cy), (w, l), _ = cv2.minAreaRect(np.array(pts, np.float32))
+            w, l = sorted((w, l))
+            if abs(w - self.width) < 0.015 and abs(l - self.length) < 0.02:
+                return np.array([cx, cy])
+        return None
+
+    def from_above(self, fetch, img, q, rough):
+        """(x, y, turn) from a picture taken above where it roughly is, or None if nothing its
+        size is there (the detector does see things)."""
+        eye = fetch.eye
+        origin, right, down, ahead = eye.frame(q)
+        to = np.array([*rough, fetch.cfg['table_z'] + self.height]) - origin
+        depth = float(to @ ahead)
+        if depth <= 0.05:
+            return None
+        near = (eye.cx + eye.fx * float(to @ right) / depth, eye.cy + eye.fx * float(to @ down) / depth)
+        block = find_block(img, near, self.width * self.length * (eye.fx / depth) ** 2)
+        if block is None:
+            return None
+        (u, v), (du, dv) = block
+        centre, a, b = (fetch.on_table((u + t * du, v + t * dv), q, self.height) for t in (0, -15, 15))
+        if centre is None or a is None or b is None:
+            return None
+        return float(centre[0]), float(centre[1]), math.atan2(*(b - a)[::-1]) % math.pi
+
+
+def item_for(name, cfg):
+    """The cube, something listed under things in fetch.yaml, or else something pen-like."""
+    if name == 'cube':
+        return Cube(cfg)
+    return Block(name, cfg) if name in cfg.get('things', {}) else Rod(name, cfg)
 
 
 def cube_pose(edge, eye, size):

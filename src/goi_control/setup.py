@@ -20,6 +20,7 @@ setup(
     entry_points={
         'console_scripts': [
             'fetch = goi_control.fetch:main',
+            'charge = goi_control.charge:main',
         ],
     },
 )

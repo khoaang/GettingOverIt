@@ -3,6 +3,7 @@ the rail as needed. Only the driver has to be running (plus host/detector_server
 but the cube).
 
     ros2 run goi_control fetch --pick pen --into bowl      # found by name
+    ros2 run goi_control fetch --pick airpods --onto charger   # set down on it (see charge.py)
     ros2 run goi_control fetch --place 0.20 0.45           # the cube, to desk x y (m)
     ros2 run goi_control fetch --where                     # just report the rail position
 
@@ -43,7 +44,7 @@ from goi_perception.wrist_cam import Eye, WristCam
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 from goi_control.memory import recall, remember
-from goi_control.objects import Cube, Rod, askew, grip_for, roll_for, skew
+from goi_control.objects import askew, grip_for, item_for, roll_for, skew
 from goi_control.record import Record
 from goi_control.planning import burst, channel_stroke, floor_under, pad_pitch, rail_target_for
 
@@ -95,7 +96,7 @@ class Fetch:
         self.rail = Rail()
         self.eye = Eye(**self.cfg['camera'])
         self.cam = WristCam(k210_port(self.cfg['port']))
-        self.item = Cube(self.cfg) if item == 'cube' else Rod(item, self.cfg)
+        self.item = item_for(item, self.cfg)
         self.eta = dict(self.cfg['eta'])        # base travel per metre of stroke, pushing and pulling
         self.s = None           # rail position, m
         self.pushed = 0.0       # metres of stroke since it was last measured
@@ -250,7 +251,7 @@ class Fetch:
         """Desk xy of the middle of a container seen from one view, or None. Its box in the
         picture covers the rim, so the middle is projected onto a plane partway up it."""
         seen = self.look(pose, yaw)
-        boxes = self.detect(seen[0], [label]) if seen else []
+        boxes = self.detect(seen[0], self.cfg.get('names', {}).get(label, [label])) if seen else []
         x1, y1, x2, y2 = boxes[0]['box'] if boxes else (0, 0, 0, 0)
         if boxes and y2 > 236 and pose is not LOOK_NEAR and min(x1, y1) >= 3 and x2 <= 316:
             return self.container_in(label, LOOK_NEAR, yaw)     # too close for this view: look nearer
@@ -661,8 +662,9 @@ class Fetch:
         raise Abort(f'still out of reach after {self.cfg["max_hops"]} set-downs')
 
     # --- the task ---------------------------------------------------------
-    def run(self, place=None, into=None):
-        """Fetch the object to desk xy `place`, or drop it into the container called `into`."""
+    def run(self, place=None, into=None, onto=None):
+        """Fetch the object to desk xy `place`, drop it into the container called `into`, or set
+        it down on the middle of the flat thing called `onto`."""
         drop_from = self.cfg['drop_from'] if into else None
         # A run that stopped with the object in the gripper left a note. Believe it unless the
         # gripper has been opened since.
@@ -674,6 +676,11 @@ class Fetch:
             bowl = self.find_container(into)
             # Aim a little to the near side of the middle: the bowl is wide, the arm's reach isn't.
             place = np.array(bowl) - [self.cfg['drop_in'], 0.0]
+        elif onto:
+            # Let go just above it: setting down on its top could press on it.
+            place = self.find_container(onto)
+            drop_from = self.container(onto)['height'] + self.item.height / 2 + 0.01
+            self.into = onto
         z = self.item.grasp_z + 0.01 if drop_from is None else self.cfg['table_z'] + drop_from
         if rail_target_for((*place, z), self.rail, self.s) is None:
             raise Abort('no rail position reaches the place point')
@@ -688,10 +695,11 @@ def main():
     ap.add_argument('--pick', default='cube', metavar='NAME', help="'cube', or a name for the detector (pen)")
     ap.add_argument('--place', nargs=2, type=float, metavar=('X', 'Y'), help='put it at this desk point, m')
     ap.add_argument('--into', metavar='NAME', help='drop it into this container (bowl)')
+    ap.add_argument('--onto', metavar='NAME', help='set it down on this (charger)')
     ap.add_argument('--where', action='store_true', help='just report the rail position')
     a, ros_args = ap.parse_known_args()
-    if not a.where and a.place is None and a.into is None:
-        ap.error('give --place X Y, --into NAME or --where')
+    if not a.where and a.place is None and a.into is None and a.onto is None:
+        ap.error('give --place X Y, --into NAME, --onto NAME or --where')
     rclpy.init(args=ros_args)
     node = rclpy.create_node('fetch')
     try:
@@ -700,7 +708,7 @@ def main():
             f.locate()
             f.arm.to_rest()
         else:
-            f.run(tuple(a.place) if a.place else None, a.into)
+            f.run(tuple(a.place) if a.place else None, a.into, a.onto)
     except Abort as e:
         node.get_logger().error(str(e))
     finally:

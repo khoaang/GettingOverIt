@@ -5,6 +5,8 @@ lands on the desk, and the detectors that run on the photos. No ROS.
     img = cam.photo()         # BGR, 320x240, ~0.25 s
     find_cube(img)            # pixels along the cube's bottom edges, or None
     find_rod(img, box)        # ends and thickness of a pen-like thing in a detection box, or None
+    find_block(img, near, area)   # centre and long side of a boxy thing seen from above, or None
+    find_white(img)           # outlines of the white things in a picture
     Eye(...).on_plane(uv, joints, z)   # pixel -> base-frame xy on the plane at height z
 
 The K210 just takes the picture; everything else happens here.
@@ -186,6 +188,60 @@ def find_rod(img, box, pad=6):
             (u1, v1), (u2, v2), thickness = rod
             return (u1 + x1, v1 + y1), (u2 + x1, v2 + y1), thickness
     return None
+
+
+def find_block(img, near, area, window=80):
+    """(centre, unit vector along its longer side), in pixels, of something small and boxy (an
+    earbuds case) seen from straight above, or None.
+
+    It is looked for around pixel `near`, where it is expected, as the blob that differs from the
+    edge of that window and covers about `area` pixels. One that runs off the window is something
+    bigger (a sheet of paper, the rail)."""
+    height, width = img.shape[:2]
+    x1, y1 = max(0, int(near[0]) - window), max(0, int(near[1]) - window)
+    x2, y2 = min(width, int(near[0]) + window), min(height, int(near[1]) + window)
+    if x2 - x1 < window or y2 - y1 < window:
+        return None
+    lab = cv2.cvtColor(cv2.GaussianBlur(img, (3, 3), 0), cv2.COLOR_BGR2LAB)[y1:y2, x1:x2].astype(np.float32)
+    border = np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]])
+    edge = np.median(border, axis=0)
+    mask = (np.abs(lab - edge) / (np.median(np.abs(border - edge), axis=0) + 2)).max(axis=2) > 4
+    mask = cv2.morphologyEx(mask.astype(np.uint8) * 255, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    n, labels, stats, centres = cv2.connectedComponentsWithStats(mask)
+    best = None
+    for i in range(1, n):
+        x, y, w, h, size = (int(v) for v in stats[i])
+        if not 0.4 * area <= size <= 2.0 * area or x <= 0 or y <= 0 or x + w >= x2 - x1 or y + h >= y2 - y1:
+            continue
+        off = math.hypot(centres[i][0] + x1 - near[0], centres[i][1] + y1 - near[1])
+        if best is None or off < best[0]:
+            best = (off, i)
+    if best is None:
+        return None
+    ys, xs = np.where(labels == best[1])
+    (cx, cy), (w, h), angle = cv2.minAreaRect(np.stack([xs, ys], 1).astype(np.float32))
+    a = math.radians(angle if w >= h else angle + 90)
+    return (cx + x1, cy + y1), (math.cos(a), math.sin(a))
+
+
+def find_white(img, min_px=80):
+    """Outlines (convex hulls, pixels) of the white things in a picture, wholly in view: where
+    the fill light makes the desk shine it stays under about 230, white plastic and paper reach
+    245 or more."""
+    hsv = cv2.cvtColor(cv2.GaussianBlur(img, (3, 3), 0), cv2.COLOR_BGR2HSV)
+    mask = ((hsv[..., 2] > 236) & (hsv[..., 1] < 40)).astype(np.uint8) * 255
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(mask)
+    height, width = img.shape[:2]
+    out = []
+    for i in range(1, n):
+        x, y, w, h, size = (int(v) for v in stats[i])
+        if size < min_px or x <= 0 or y <= 0 or x + w >= width or y + h >= height:
+            continue
+        ys, xs = np.where(labels == i)
+        out.append(cv2.convexHull(np.stack([xs, ys], 1).astype(np.float32)).reshape(-1, 2))
+    return out
 
 
 def _line_through(mask):

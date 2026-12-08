@@ -23,6 +23,14 @@ detector_conf: 0.03   # a clear pen scores 0.1-0.35 in a 320x240 picture, and no
 containers:
   bowl: {height: 0.06, moves: false}
   hand: {height: 0.03, moves: true}
+  charger: {height: 0.008, moves: false}    # fetch --onto: let go just above it
+# Boxy things to pick up, by name: what to ask the detector for, and their size lying flat, m.
+things:
+  airpods: {labels: [airpods case, earbuds case], width: 0.045, length: 0.061, height: 0.021}
+# What to ask the detector for when a name isn't what the thing looks like: the wireless charger
+# is a phone lying face up for now.
+names:
+  charger: [cell phone, phone]
 drop_from: 0.14       # fingertip height above the desk when letting go over a container, m
 drop_in: 0.03         # let go this far short of the container's middle, toward the rail, m
 

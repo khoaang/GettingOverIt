@@ -34,8 +34,8 @@ CARRY_Z = 0.12            # fingertip height for sideways moves
 STEP_MS = 150             # Cartesian paths are sampled this far apart; the board interpolates
 # Every move is timed by how far its busiest joint turns, so it looks the same speed whether it
 # is long or short: on average CRUISE, at the fastest MAX_SPEED.
-CRUISE = 1.3              # rad/s
-MAX_SPEED = 1.8           # rad/s (2.2 looked violent)
+CRUISE = 1.7              # rad/s
+MAX_SPEED = 2.1           # rad/s (2.2 looked violent)
 # Points per board trajectory: more arrive as several packets, which can overflow the board's
 # 256-byte serial buffer, and then the move never starts.
 MAX_POINTS = 16
