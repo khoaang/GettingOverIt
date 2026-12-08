@@ -39,9 +39,14 @@ D = math.radians
 # behind the base and the desk, the busiest joint turning 6 rad/s, about as fast as the servos go.
 SWINGS = {
     'under': (dict(shoulder=0.0, elbow=-1.5, wrist_pitch=-1.5),     # upright, forearm out, wrist hanging
-              dict(shoulder=0.6, elbow=-0.3, wrist_pitch=-0.3), 200),
+              dict(shoulder=0.6, elbow=-0.3, wrist_pitch=-0.3), 140),
 }
 STEP_MS = 20
+# Told to swing faster than they can turn (8.6 rad/s; about 6.5 is their top), the servos run flat
+# out the whole way, and they trail the command: the gripper is told to open this much after the
+# commanded swing passes the release point. Too early at +0 with a 200 ms swing (2026-12-07).
+LAG_MS = 80
+HOLD_MS = 300           # the follow-through is held this long (the gripper may open in it)
 LOOK = (0.10, 0.32, 0.0)    # fingertip (r, z, pitch): the camera level, 36 cm up, sees people across the desk
 YAWS = [D(a) for a in (0, 30, -30, 60, -60)]
 MIN_X = -0.05           # the driver's fence
@@ -75,7 +80,8 @@ def plan(yaw, style='under', shift_ms=0):
         if best is None or far > best[0]:
             best = (far, i, heading, speed)
     _, i, heading, speed = best
-    i = min(n, max(1, i + round(shift_ms / STEP_MS)))
+    pts += [pts[-1]] * (HOLD_MS // STEP_MS)
+    i = min(len(pts) - 1, max(1, i + round((LAG_MS + shift_ms) / STEP_MS)))
     return [(STEP_MS * m, p) for m, p in enumerate(pts)], i, speed, heading
 
 
@@ -192,7 +198,7 @@ def main():
         for style in SWINGS:
             points, release, speed, heading = plan(0.0, style, a.release)
             r, z = tip(points[release][1])
-            print(f'{style}hand: of {points[-1][0]} ms, open at {points[release][0]} ms, fingertips at r {r * 100:.0f} cm '
+            print(f'{style}hand: of {SWINGS[style][2]} ms, open at {points[release][0]} ms, fingertips at r {r * 100:.0f} cm '
                   f'z {z * 100:.0f} cm, {speed:.1f} m/s, {math.degrees(heading):.0f} deg up, '
                   f'about {reach(speed, heading, z + 0.017):.1f} m without drag')
         return
