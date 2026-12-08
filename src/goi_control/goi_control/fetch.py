@@ -631,6 +631,10 @@ class Fetch:
             self.arm.move(**solve_exact(r * math.cos(yaw), r * math.sin(yaw), zz, p))
         else:
             self.arm.transfer(approach(x, y, z, pitch))
+        # A transfer with no direct path goes by the rest pose, which squares the wrist: the case
+        # was then grasped the long way after the roll looked right (2026-12-07). Roll it again.
+        if abs(self.arm.commanded.get('wrist_roll', 0.0) - roll) > 0.02:
+            self.arm.move(300, wrist_roll=roll)
         self.arm.go(polar(x, y, z, pitch), exact_pitch=pitch < -math.pi / 2)
         command, held_below = grip_for(self.item.width, self.item.squeeze)
         self.arm.close_gripper(position=command)
