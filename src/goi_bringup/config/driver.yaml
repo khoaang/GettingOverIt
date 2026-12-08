@@ -9,7 +9,7 @@ arm_driver:
     default_move_ms: 500
     # base, shoulder, elbow, wrist_pitch, wrist_roll, gripper
     directions: [1, 1, 1, 1, 1, 1]
-    # Reject commands putting elbow/wrist/fingertips behind this x (m). Monitor is behind the arm.
-    min_x: -0.10
+    # Reject commands putting elbow/wrist/fingertips behind this x (m): room the throw winds up in.
+    min_x: -0.20
     # Under load the base stops short at +90 deg (88.3 measured); the right side is within 0.3.
     base_trim_left: 1.7

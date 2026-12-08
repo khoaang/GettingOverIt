@@ -54,8 +54,9 @@ takes its centre and long side from the outline. The charger (for now a phone) i
 The ball is found by name and picked like the AirPods case: base lined up, placed by a look from
 straight above. A person is found by name from a level camera, and the base turns to the middle of
 them. The throw is one trajectory the board plays, the arm swinging in its plane with every joint
-flat out. Overhand, the elbow and the cocked-back wrist whip forward and the gripper opens early,
-while the fingertips are still heading up (about 17 deg); underhand, the arm scoops up and forward
+flat out. Overhand, it leans back (forearm folded back, wrist cocked; the driver's fence is 20 cm
+behind the base for it) and shoulder, elbow and wrist whip forward together, the gripper opening
+early, while the fingertips are still heading up (about 23 deg); underhand, the arm scoops up and forward
 and opens halfway, about 57 deg up. The wrist rolls so the fingers close square to the throw, and
 the gripper is told to open about 120 ms after the command passes the release point: the servos
 trail it. Swings were searched over start and end poses that keep the arm off the desk and clear
