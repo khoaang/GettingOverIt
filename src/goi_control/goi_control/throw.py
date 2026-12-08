@@ -2,6 +2,7 @@
 wrist camera and throw the ball at them. The driver and host/detector_server.py have to be running.
 
     ros2 run goi_control throw             # find the ball, pick it up, throw it
+    ros2 run goi_control throw --pick cube # throw the foam cube instead
     ros2 run goi_control throw --hand      # hand it the ball when the gripper opens instead
     ros2 run goi_control throw --release 20   # let go 20 ms later than planned (-20: earlier)
     ros2 run goi_control throw --plan      # just print the throws: speeds, release angle, reach
@@ -152,12 +153,12 @@ class Thrower:
         self.cam = WristCam(k210_port(self.cfg['port']))
 
     def pick(self, fetch):
-        """Find the ball and pick it up, then hold it less tightly: it has to come away cleanly."""
+        """Find the thing and pick it up, then hold it less tightly: it has to come away cleanly."""
         fetch.locate()
         fetch.pick(fetch.find())
         self.hold = self.arm.joints['gripper'] + 0.06
         self.arm.close_gripper(position=self.hold)
-        self.log(f'holding the ball: gripper at {self.arm.joints["gripper"]:.2f} rad')
+        self.log(f'holding the {fetch.item.name}: gripper at {self.arm.joints["gripper"]:.2f} rad')
 
     def detect(self, img, labels):
         url = '{}?classes={}&conf=0.2'.format(self.cfg['detector_url'], ','.join(labels).replace(' ', '%20'))
@@ -230,6 +231,7 @@ class Thrower:
 def main():
     ap = argparse.ArgumentParser(description='Throw a ping-pong ball at a person.')
     ap.add_argument('--plan', action='store_true', help='only print the throw')
+    ap.add_argument('--pick', default='ball', help='what to find and throw: ball (default), cube, ...')
     ap.add_argument('--hand', action='store_true', help='take the ball from a hand instead of finding it')
     ap.add_argument('--release', type=int, default=0, metavar='MS',
                     help='let go this many ms later (earlier if negative) than planned')
@@ -249,7 +251,7 @@ def main():
             t = Thrower(node)
             t.load()
         else:
-            f = Fetch(node, 'ball')
+            f = Fetch(node, a.pick)
             t = Thrower(node, f)
             t.pick(f)
         t.throw(t.find_person(), a.release)
