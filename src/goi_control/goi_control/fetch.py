@@ -586,18 +586,19 @@ class Fetch:
         self.arm.transfer(polar(x, y, z, pitch, BACKOFF))
         self.arm.go(polar(x, y, z, pitch))
         command, held_below = grip_for(self.item.width, self.item.squeeze)
-        if hasattr(self.item, 'held_slack'):
-            held_below = command - self.item.squeeze + self.item.held_slack
         self.arm.close_gripper(position=command)
         self.arm.wait(0.4)
         contact = self.arm.joints['gripper']
         self.log(f'{self.item.width * 1000:.0f} mm wide: gripper told {command:.2f} rad, stopped at {contact:.2f}')
+        expect = getattr(self.item, 'grip_at', None)
+        if expect is not None:          # held only if stopped where a good grip stops
+            held_below = expect + self.item.grip_tol
+        held = contact <= held_below and (expect is None or contact >= expect - self.item.grip_tol)
         self.record.event('grasp', at=(x, y), s=self.s, width=self.item.width, command=command, contact=contact,
-                          held=contact <= held_below)
-        wide = getattr(self.item, 'grip_window', None)
-        if contact > held_below or (wide is not None and contact < command - self.item.squeeze - wide):
-            why = 'closed on nothing' if contact > held_below else \
-                f'stopped {command - self.item.squeeze - contact:.2f} rad wide: caught askew or by its ends'
+                          held=held)
+        if not held:
+            why = 'closed on nothing' if contact > held_below + 0.1 else \
+                'caught it at a corner' if contact > held_below else 'stopped wide: caught it by its ends'
             self.arm.open_gripper()
             self.arm.go(polar(x, y, z, pitch, BACKOFF))
             self.arm.to_rest()
