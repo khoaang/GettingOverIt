@@ -638,7 +638,7 @@ class Fetch:
         self.arm.go(polar(x, y, z, pitch), exact_pitch=pitch < -math.pi / 2)
         command, held_below = grip_for(self.item.width, self.item.squeeze)
         self.arm.close_gripper(position=command)
-        self.arm.wait(0.4)
+        self.arm.wait(0.25)
         contact = self.arm.joints['gripper']
         self.log(f'{self.item.width * 1000:.0f} mm wide: gripper told {command:.2f} rad, stopped at {contact:.2f}')
         expect = getattr(self.item, 'grip_at', None)
@@ -656,7 +656,7 @@ class Fetch:
             raise Missed(f'gripper {why}')
         self.arm.go(approach(x, y, z, pitch) if pitch < -math.pi / 2 else polar(x, y, z + LIFT, pitch))
         # Still held once off the desk? Slipping out, it closes further.
-        self.arm.wait(0.3)
+        self.arm.wait(0.2)
         after = self.arm.joints['gripper']
         try:            # only for the record: a camera hiccup here mustn't end the run
             self.record.photo(self.cam.photo(), held=True, contact=contact, after=after)
