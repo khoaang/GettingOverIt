@@ -9,6 +9,18 @@
     .content { max-width: 48rem; margin: 0 auto; }
     .content figure { margin: 1.5rem 0; }
     .content figcaption { font-size: .9rem; color: #555; }
+    .content h2 { margin-top: 2.5rem; }
+    .diagram { overflow-x: auto; }
+    .diagram svg { min-width: 600px; width: 100%; height: auto; font-family: inherit; }
+    .layers figcaption { margin-top: .6rem; }
+    .layer { border: 1px solid #b5b5b5; border-radius: 6px; background: #fafafa; padding: .5rem .75rem; margin-bottom: .4rem; }
+    .layer .pkg { font-weight: 600; margin-bottom: .3rem; }
+    .layer .pkg span { font-weight: 400; color: #555; }
+    .mods { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: .4rem; font-size: .85rem; }
+    .mods div { background: #fff; border: 1px solid #dbdbdb; border-radius: 4px; padding: .3rem .5rem; }
+    .mods b { display: block; font-family: monospace; }
+    .sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: .4rem; font-size: .85rem; }
+    .sides .layer { margin-bottom: 0; }
   </style>
 </head>
 <body>
@@ -31,12 +43,45 @@
     <figcaption>Pen to bowl.</figcaption>
   </figure>
 
-  <h2>Abstract</h2>
-  <p>A desk arm can only reach about 30 cm. We put a Hiwonder LeArm on an unpowered rail along the desk edge and had it move itself: it closes its gripper, presses it into the desk and pushes, and the carriage rolls the other way. The same gripper then picks things up. Our demo task is to find a pen and drop it in a bowl that may be at the far end of the 79 cm rail. When the bowl is out of reach the arm puts the pen down closer to it, moves, and picks it up again, since it can't hold the pen and push at the same time.</p>
+  <h2>1. Introduction</h2>
+  <p>A desk arm can only reach about 30cm. We placed a Hiwonder LeArm onto an unpowered rail along the edge of the desk and got it to move itself – i.e. close the gripper, press it into the desk and push so that the carriage goes the other way. Then the same gripper picks things up. Our demo is to find a pen and put it into a bowl (which might be right at the end of the 79cm rail). If the bowl is out of reach then the arm puts the pen down nearer the bowl, moves and picks it up again (as it cannot hold the pen and push at once).</p>
 
-  <h2>Hardware</h2>
-  <p>The LeArm has five joints and a gripper on bus servos, driven by an ESP32 board. Hiwonder also makes the K210 camera we mounted on the wrist and the ultrasonic sensor on the base, which points along the rail. The rail has an open channel down the middle, 10 cm wide, with a crossbar halfway along, and that channel is where the arm pushes.</p>
-  <p>We changed Hiwonder's board firmware in two ways: it plays back a whole trajectory on the board, interpolated with a Catmull-Rom spline at 50 Hz, and it reads the ultrasonic sensor over I2C. Everything else (driver, kinematics, planning, vision) is our code.</p>
+  <figure>
+    <iframe src="https://giphy.com/embed/WS5CuBNfCnOd9NLA0W" width="480" height="270" style="max-width:100%; border:0" allowfullscreen title="Getting Over It with Bennett Foddy"></iframe>
+    <figcaption>The project is named after <i>Getting Over It with Bennett Foddy</i>, where a man in a pot pulls himself up a mountain with a hammer. Our arm gets along its rail in much the same way. (<a href="https://giphy.com/gifs/jumpscare-jump-scare-WS5CuBNfCnOd9NLA0W">via GIPHY</a>)</figcaption>
+  </figure>
+  <p>What we were particularly infatuated with was the idea that the gripper has to do two jobs. While the arm is pushing, it can't hold anything. This makes the planning a bit more interesting: where should you put the object down before moving, so that it is easy to grab again later? The rail also has no motor and no encoder, which means the robot needs to sense where it is along the rail externally. It would be easy to motorize it, but then it loses the charm, and the challenge of constrained hardware.</p>
+  <p>The same idea could be useful wherever a cheap fixed arm needs a bigger workspace without paying for a powered axis: a lab bench, an assembly station or a kitchen counter, or an arm that pulls itself along a rail or truss where a drive motor would add weight and cost.</p>
+
+  <h2>2. Design</h2>
+  <h3>Design criteria</h3>
+  <ul>
+    <li>Move along the rail using only the arm's own servos, and stop within 4 cm of the target (close enough for everything that follows to work).</li>
+    <li>Know the rail position without a motor or an encoder.</li>
+    <li>Find a pen lying at any angle and pick it up.</li>
+    <li>Deliver it to a bowl anywhere along the rail, including further away than the arm can reach from one spot.</li>
+    <li>Check every motion with inverse kinematics before moving, and stop instead of guessing when something can't be reached.</li>
+  </ul>
+  <h3>The design we chose</h3>
+  <p>The arm sits on a carriage on a passive rail and pushes itself along with its closed gripper. An ultrasonic sensor on the base gives the rail position, a camera on the wrist finds the pen and the bowl, and one task script plans and runs the whole thing.</p>
+  <h3>Design choices and trade-offs</h3>
+  <p>We wanted to use an overhead camera and AprilTags at each end of the rail to do the localization. The tags got missed about half the time in the 320×240 wrist image so we switched out the tags and the camera for the ultrasonic sensor. Finally, the separate ROS action servers (move, pick, place) became one task script – much easier to debug.</p>
+  <ul>
+    <li><b>Ultrasonic sensor instead of an overhead camera.</b> One number, read directly, and nothing to calibrate above the desk. But it only measures along the rail, the far end has to be kept clear, and the arm has to be out of the beam when we read it.</li>
+    <li><b>Wrist camera only.</b> Objects are measured in the arm's own frame, so a pick doesn't depend on how well we know the rail position. The cost is a 320x240 image and an arm that has to move to look around, which makes searching slow.</li>
+    <li><b>The gripper is also the push pad.</b> No extra hardware, but the arm can't carry while it moves, which is why the pen gets set down and picked up again.</li>
+    <li><b>Trajectories played back on the board.</b> Much smoother than streaming single moves from the laptop, but each trajectory is limited to 16 points.</li>
+    <li><b>Finding objects by name on the laptop GPU.</b> YOLO-World can look for anything we can name, but it needs a GPU and a separate Python environment from ROS.</li>
+  </ul>
+  <h3>Robustness, durability and efficiency</h3>
+  <p><b>Robustness.</b> The sonar is read after every set of strokes, so slipping doesn't add up, and the travel per stroke is re-learned during each run. Every pose is checked before the arm moves. The weak points are the friction between the gripper and the desk, and the sonar needing a clear end of the rail.</p>
+  <p><b>Durability.</b> Pressing the gripper into the desk loads the servos, and the base servo already stops short under that load. We keep the arm slow and penalize poses near full extension, where the servos work hardest.</p>
+  <p><b>Efficiency.</b> This is the main thing we gave up. A motorized rail would cross the desk in a few seconds; ours takes over a minute for a full delivery. In return there is no extra actuator to buy, power or control.</p>
+
+  <h2>3. Implementation</h2>
+  <h3>Hardware</h3>
+  <p>The LeArm has 5 joints and a gripper on bus servos driven by an ESP32 board. The Hiwonder K210 camera is on the wrist and the ultrasonic sensor on the base pointing down the rail. The rail has an open channel (10cm wide) in the middle with a crossbar halfway along – this is where the arm pushes.</p>
+  <p>We altered the Hiwonder board firmware in two ways – play back a full trajectory on the board (Catmull-Rom splined at 50Hz) and read the sonar via I2C. Everything else (the driver, kinematics, planning, and vision) is our code.</p>
   <div class="columns">
     <div class="column">
       <figure>
@@ -57,10 +102,131 @@
       </figure>
     </div>
   </div>
+  <p>Parts:</p>
+  <ul>
+    <li>Hiwonder LeArm AI: five joints and a gripper on bus servos, with an ESP32 control board</li>
+    <li>Hiwonder K210 (WonderMV) camera, on the wrist</li>
+    <li>Hiwonder ultrasonic sensor (I2C), on the base</li>
+    <li>Passive linear rail, 79 cm long and 14 cm wide, with a 12 cm carriage for the arm's base</li>
+    <li>Laptop with a GPU, running ROS 2 Foxy and the detector</li>
+  </ul>
 
-  <h2>Sensing</h2>
-  <p>Rail position comes from the ultrasonic sensor: distance to the end of the rail, subtracted from a calibrated offset. We take the median over 0.3 s, twice, and wait until the arm is out of the beam first, because a reading taken mid-stroke can be the arm's own wrist.</p>
-  <p>For objects, the K210 takes a 320x240 photo and YOLO-World on a laptop GPU returns a box for "pen" or "bowl". A pixel is turned into a ray with the camera model and intersected with the desk plane, using the arm's forward kinematics for the camera pose (Labs 3 and 6). That gives positions in the base frame from any arm pose. For the pen we also fit a line to the pixels inside the box, against the local background, to get its direction and width; the width sets how far the gripper closes.</p>
+  <h3>Software</h3>
+  <p>There are three programs running on the laptop – the driver is a ROS 2 node which owns the arm’s serial port. The task script, fetch, sends it joint trajectories and gets back the joint angles and the sonar distance (fetch reads the wrist camera itself via the camera’s own USB port). The detector is run outside of ROS (via HTTP) since PyTorch on the GPU needs a newer version of Python than ROS 2 Foxy has.</p>
+  <figure>
+    <div class="diagram">
+    <svg viewBox="0 0 750 466" role="img" aria-label="Block diagram: the detector, fetch and the driver on the laptop; the wrist camera, the arm board, the servos and the ultrasonic sensor on the robot.">
+      <defs>
+        <marker id="tip" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="8" refX="9" refY="4" orient="auto-start-reverse">
+          <path d="M0,0 L9,4 L0,8 z" fill="#666"/>
+        </marker>
+      </defs>
+      <g fill="none" stroke="#b5b5b5" stroke-dasharray="5 4">
+        <rect x="20" y="10" width="310" height="336" rx="8"/>
+        <rect x="500" y="120" width="240" height="336" rx="8"/>
+      </g>
+      <g font-size="12" fill="#555">
+        <text x="32" y="31">Laptop</text>
+        <text x="512" y="141">Robot</text>
+      </g>
+      <g fill="#f5f5f5" stroke="#666">
+        <rect x="40" y="50" width="160" height="56" rx="5"/>
+        <rect x="40" y="160" width="160" height="56" rx="5"/>
+        <rect x="40" y="270" width="160" height="56" rx="5"/>
+        <rect x="520" y="160" width="200" height="56" rx="5"/>
+        <rect x="520" y="270" width="200" height="56" rx="5"/>
+        <rect x="520" y="380" width="90" height="56" rx="5"/>
+        <rect x="630" y="380" width="90" height="56" rx="5"/>
+      </g>
+      <g text-anchor="middle" fill="#363636">
+        <g font-size="13" font-weight="600">
+          <text x="120" y="74">Detector</text>
+          <text x="120" y="184">fetch</text>
+          <text x="120" y="294">Driver node</text>
+          <text x="620" y="184">K210 wrist camera</text>
+          <text x="620" y="294">ESP32 arm board</text>
+          <text x="565" y="404">Servos</text>
+          <text x="675" y="404">Ultrasonic</text>
+        </g>
+        <g font-size="11" fill="#555">
+          <text x="120" y="92">YOLO-World on the GPU</text>
+          <text x="120" y="202">search, plan, pick, push</text>
+          <text x="120" y="312">ROS 2 Foxy</text>
+          <text x="620" y="202">320x240 photos</text>
+          <text x="620" y="312">spline playback at 50 Hz</text>
+          <text x="565" y="422">5 joints, gripper</text>
+          <text x="675" y="422">along the rail</text>
+        </g>
+      </g>
+      <g stroke="#666" stroke-width="1.5" fill="none">
+        <line x1="120" y1="106" x2="120" y2="160" marker-start="url(#tip)" marker-end="url(#tip)"/>
+        <line x1="120" y1="216" x2="120" y2="270" marker-start="url(#tip)" marker-end="url(#tip)"/>
+        <line x1="200" y1="188" x2="520" y2="188" marker-start="url(#tip)" marker-end="url(#tip)"/>
+        <line x1="200" y1="298" x2="520" y2="298" marker-start="url(#tip)" marker-end="url(#tip)"/>
+        <line x1="565" y1="326" x2="565" y2="380" marker-end="url(#tip)"/>
+        <line x1="675" y1="380" x2="675" y2="326" marker-end="url(#tip)"/>
+      </g>
+      <g font-size="11" fill="#363636">
+        <text x="134" y="130">HTTP, port 8091</text>
+        <text x="134" y="145">photo up, boxes back</text>
+        <text x="134" y="240">&darr; /joint_command</text>
+        <text x="134" y="255">&uarr; /joint_states, /rail_distance</text>
+        <text x="573" y="357">servo bus</text>
+        <text x="683" y="357">I2C</text>
+        <g text-anchor="middle">
+          <text x="415" y="180">USB serial</text>
+          <text x="415" y="204">photos</text>
+          <text x="415" y="290">USB serial, 115200 baud</text>
+          <text x="415" y="314">trajectories &rarr;</text>
+          <text x="415" y="329">&larr; joint angles, distance</text>
+        </g>
+      </g>
+    </svg>
+    </div>
+    <figcaption>What runs where, and how the parts talk to each other.</figcaption>
+  </figure>
+
+  <p>The code is split into ROS 2 packages that stack, i.e. each one only uses the ones below it. Only fetch, arm and the driver node use ROS – the rest is just normal Python and is unit tested without the robot.</p>
+  <figure class="layers">
+    <div class="layer">
+      <p class="pkg">goi_control <span>&middot; the task</span></p>
+      <div class="mods">
+        <div><b>fetch</b>Find the pen, carry it, drop it; move along the rail</div>
+        <div><b>planning</b>Where to put the base; the push stroke</div>
+        <div><b>objects</b>Locating the pen and closing the gripper on it</div>
+        <div><b>memory</b>Where things were last seen</div>
+        <div><b>record</b>Log, photos and events of every run</div>
+      </div>
+    </div>
+    <div class="layer">
+      <p class="pkg">goi_perception <span>&middot; camera and frames</span></p>
+      <div class="mods">
+        <div><b>wrist_cam</b>Photos from the K210; pixel to desk; pen line fit</div>
+        <div><b>rail</b>Rail geometry; desk and base frames</div>
+        <div><b>config</b>Loads the YAML files</div>
+      </div>
+    </div>
+    <div class="layer">
+      <p class="pkg">arm_driver <span>&middot; the arm</span></p>
+      <div class="mods">
+        <div><b>arm</b>Motion helpers: solve every waypoint, time it, send it</div>
+        <div><b>reachability</b>What the arm can reach, and at what strain</div>
+        <div><b>kinematics</b>Closed-form forward and inverse kinematics</div>
+        <div><b>driver_node</b>ROS topics to and from the serial port</div>
+        <div><b>protocol</b>The board's serial packets</div>
+      </div>
+    </div>
+    <div class="sides">
+      <div class="layer"><p class="pkg">goi_bringup</p>Launch file; driver, fetch and rail parameters</div>
+      <div class="layer"><p class="pkg">host/</p>The detector server</div>
+      <div class="layer"><p class="pkg">firmware/</p>ESP32 firmware for the arm board</div>
+    </div>
+    <figcaption>The packages, top to bottom, and what each module does.</figcaption>
+  </figure>
+
+  <h3>Sensing</h3>
+  <p>The rail position is a calibrated offset less the distance to the end of the rail (from the ultrasonic sensor). We take the median over 0.3s twice and wait till the arm is out of the beam (otherwise we might be reading the arm’s own wrist).</p>
+  <p>The K210 takes a 320x240 picture and YOLO-World on a laptop GPU will return a box for “pen” or “bowl”. We turn the pixel into a ray (with the camera model) and intersect it with the desk plane (using the FK of the arm – Labs 3 &amp; 6). So we get the position in the base frame regardless of the arm’s pose. For the pen we fit a line to the pixels within the box versus the background to get the direction and width of the pen (which tells us how much the gripper needs to close).</p>
   <div class="columns">
     <div class="column">
       <figure>
@@ -76,35 +242,61 @@
     </div>
   </div>
 
-  <h2>Planning</h2>
-  <p>Every pose is solved with inverse kinematics before the arm moves (Lab 5). Poses near full extension were the ones that went wrong, so we penalize them with Yoshikawa's manipulability, &radic;det(<i>J J</i><sup>T</sup>) (Lab 7). With the gripper pitch fixed by the task, det&nbsp;<i>J</i> = <i>r L</i><sub>2</sub><i>L</i><sub>3</sub>&nbsp;sin&nbsp;&theta;<sub>elbow</sub>, and we use 1/|sin&nbsp;&theta;<sub>elbow</sub>|&nbsp;&minus;&nbsp;1 as a cost.</p>
-  <p>Costs are in meters of base travel. To pick up the pen, the planner checks every rail position at 1 cm spacing and adds the travel, the grasp's cost and an estimate of what is left: either the cost of the final drop, or the rail still to cover plus a fixed cost per set-down. Set-downs are chosen the same way, over every spot the pen can be put and every rail position it could be picked up from again, and one is only accepted if it lowers the estimate. Our first version allowed the base only 35&deg; off the pen's direction and ignored the wrist roll, and it kept putting the pen down a few centimeters away, once even backwards. With the roll included, every layout we tried in simulation needs at most one.</p>
+  <h3>Planning</h3>
+  <p>Each pose is solved with inverse kinematics before the arm moves (Lab 5). The poses that went wrong were those near full extension – so we use Yoshikawa’s manipulability, &radic;det(<i>J J</i><sup>T</sup>), to penalize them (Lab 7). With the gripper pitch fixed by the task, det&nbsp;<i>J</i> = <i>r L</i><sub>2</sub><i>L</i><sub>3</sub>&nbsp;sin&nbsp;&theta;<sub>elbow</sub>, and we use 1/|sin&nbsp;&theta;<sub>elbow</sub>|&nbsp;&minus;&nbsp;1 as a cost.</p>
+  <p>The costs are in meters of base travel. To pick up the pen, the planner goes through all the rail positions at 1cm intervals and adds on the travel, the cost of the grasp and an estimate of what is left (either the cost of the final drop or the rail left to cover plus a fixed cost per set-down). It does the same for set-downs over all the possible places the pen could be put and all the possible places it could be picked up from again. A set-down is only accepted if it lowers the estimate. In our first version we only allowed the base to go 35° off the direction of the pen and ignored the wrist roll. As a result the pen kept being put down a few cm away (once backwards). With the roll included, all the layouts we have tried in simulation need at most one.</p>
 
-  <h2>Actuation</h2>
-  <p>A push stroke:</p>
+  <h3>Actuation</h3>
+  <p>Push Stroke:</p>
   <ol>
-    <li>Close the gripper into a pad and swing it above the channel, beside the base.</li>
-    <li>Lower it until it presses about 6 mm into the desk.</li>
-    <li>Sweep it 3 to 10 cm along the rail. The pad stays put and the carriage rolls the other way.</li>
-    <li>Lift it 3 cm, enough to clear the crossbar, and bring it back.</li>
-    <li>Read the sonar and decide whether to push again.</li>
+    <li>Close the gripper into a pad and swing it up above the channel by the base.</li>
+    <li>Lower it down until it is about 6mm into the desk.</li>
+    <li>Sweep it 3-10cm along the rail (the pad stays where it is and the carriage goes the other way).</li>
+    <li>Raise it 3cm (enough to get over the crossbar) and bring it back.</li>
+    <li>Read the sonar and see if another push is required.</li>
   </ol>
-  <p>Pushing the pad away from the base moves the carriage 70 to 100% of the stroke; pulling it toward the base only about half, because the tilted pad slides. Strokes that half-landed on the edge of the crossbar slipped too, so a stroke is placed fully on it or fully off it. The ratio of travel to stroke is learned during a run, separately for pushes and pulls.</p>
-  <p>All arm motions are timed by the joint that turns the most, at 1.3 rad/s on average and never above 1.8. Two hardware problems took a while to find. Trajectories over 16 points arrive in several serial packets, overflow the board's 256-byte buffer, and silently never start. And under load the base servo stops 1.7&deg; short of +90&deg;, which angled the strokes on that side toward the table until we added a trim.</p>
+  <p>By pushing the pad away from the base the carriage will move 70-100% of the stroke but if the pad is pulled towards the base then it only moves about 50% (the tilted pad slides). Also any strokes which landed half on the edge of the crossbar would slip. So a stroke should either be all on or all off the crossbar. The ratio of travel to stroke is learned during a run (separately for push and pull).</p>
+  <p>The motion of the arm is timed by the joint that turns the most (which is 1.3 rad/s on average, and never above 1.8). There were two hardware issues that were quite difficult to track down. If a planned trajectory had more than 16 points, it came in too many packets, which would overflow the ESP's 256 byte buffer, causing it to fail. Also, under load the base servo wouldn't fully reach along the direction of the rail, which still is a slight issue but now is mitigated.</p>
 
-  <h2>Changes from the proposal</h2>
-  <p>We planned to localize with an overhead camera and AprilTags at the rail ends. In 320x240 wrist photos the tags were missed about half the time, so we replaced them, and the overhead camera, with the ultrasonic sensor. The separate ROS action servers for moving, picking and placing became one task script, which was much easier to debug on the robot.</p>
+  <h3>A complete run</h3>
+  <p>The driver is started with <code>ros2 launch goi_bringup robot.launch.py</code>, the detector with <code>host/detector_server.py</code>, and the task with <code>ros2 run goi_control fetch --pick pen --into bowl</code>. Then:</p>
+  <ol>
+    <li>Read the sonar to get the rail position.</li>
+    <li>Find the bowl with the wrist camera, and check that some rail position can reach it.</li>
+    <li>Find the pen. The place it was last seen is tried first; after that the arm stops at stations along the rail and looks from each one.</li>
+    <li>Choose where to stand for the pick, push there, and read the sonar again.</li>
+    <li>Photograph the pen from there, fit a line to it, roll the wrist to match and grasp it.</li>
+    <li>If the bowl is in reach, drop the pen in. If not, set the pen down towards the bowl, push along the rail, pick it up again, and repeat.</li>
+    <li>Save where everything ended up, along with the photos and readings from the run.</li>
+  </ol>
 
-  <h2>Results</h2>
-  <p>Every run saves its photos, detections, grasps, sonar readings and the duration and peak joint speed of every motion. On 6 December all 25 grasp attempts held the pen. With the pen at one end of the desk and the bowl at the other, the final version finished in 85 s with one set-down; earlier versions took 63 to 238 s.</p>
-  <p>Still to measure, over varied starting positions: rail stopping error against a tape measure, pickup success, and delivery success with time per run.</p>
+  <h2>4. Results</h2>
+  <p>Every run saves the photos, detections, grasps and sonar readings and the time and max joint speed for each move. On 6 December all 25 grasp tries held the pen. The last version did the task in 85 seconds with one set-down (pen at one end of the desk, bowl at the other). The earlier versions took between 63 and 238 seconds.</p>
+  <p>We still need to measure, from different start positions, the rail stop error against a tape measure, pick-up success and delivery success (with time per run).</p>
+  <p>The video at the top of the page shows a full run, pen to bowl.</p>
   <!-- Add trial counts and measured errors here. -->
 
-  <h2>Team</h2>
+  <h2>5. Conclusion</h2>
+  <p>The finished robot does what we set out to do: it moves itself along the rail with its gripper, knows where it is from the sonar, and gets a pen into a bowl that is further away than it can reach. We have not yet measured how well it meets the stopping tolerance or how often a full delivery succeeds, so those two criteria are still open.</p>
+  <p>The difficulties were mostly in the hardware: strokes that slipped on the crossbar or when pulling, AprilTags that the wrist camera kept missing, trajectories that silently never started, and a base servo that falls short under load.</p>
+  <p>There are some hacks. The base servo has a trim to make up for stopping short. Trajectories are capped at 16 points so they fit in one serial packet. Pull strokes only get about half their travel, and we plan around that instead of fixing it. The cost of a set-down is a number we tuned by hand.</p>
+  <p>With more time we would measure the stopping error and success rates properly, put a rubber pad on the gripper so pull strokes grip as well as pushes, and find a way to carry the pen while moving so it doesn't have to be set down at all.</p>
+
+  <h2>6. Team</h2>
   <p><b>Michael Li</b>, mechanical engineering and computer science. Robotics and computer vision; fabrication and software.<br>
   <b>Yucheng Yang</b>, mechanical engineering. Controls and automated robotic processes.<br>
   <b>Marco Ma</b>, mechanical engineering and EECS. Systems that combine hardware and software.<br>
   <b>Khoa Nguyen</b>, EECS and linguistics. Embedded systems and human-robot interaction.</p>
+  <!-- Required by the report instructions: the major contributions of each team member. Add them here. -->
+
+  <h2>7. Additional materials</h2>
+  <ul>
+    <li><a href="https://github.com/khoaang/GettingOverIt">Code on GitHub</a>: the ROS 2 packages (<code>src/</code>), the <a href="https://github.com/khoaang/GettingOverIt/blob/main/src/goi_bringup/launch/robot.launch.py">launch file</a> and the <a href="https://github.com/khoaang/GettingOverIt/tree/main/src/goi_bringup/config">configuration</a></li>
+    <li><a href="https://github.com/khoaang/GettingOverIt/tree/main/firmware">Firmware</a> for the ESP32 board, with the commands we added</li>
+    <li><a href="https://github.com/khoaang/GettingOverIt/blob/main/docs/ARCHITECTURE.md">Architecture notes</a></li>
+    <li><a href="https://docs.hiwonder.com/projects/LeArm_AI/en/latest/">Hiwonder LeArm AI documentation</a>, including the serial protocol</li>
+    <li><a href="media/demo.mp4">Demo video</a></li>
+  </ul>
 
 </div>
 </section>
