@@ -38,10 +38,11 @@ D = math.radians
 # and highest angle up to let go at). Searched over start and end poses that keep the arm 6 cm off
 # the desk and clear of the fence, for the furthest throw. The base points at the person.
 SWINGS = {
-    # leaning well forward, elbow wound back and the wrist cocked right back; elbow and wrist whip
-    # forward. The fingertips head up only early on, so it lets go early, heading 20+ deg up (at
-    # 0.6/0.9 and 10 deg it threw a bit downwards, 2026-12-07).
-    'overhand': (dict(shoulder=1.2, elbow=1.0, wrist_pitch=1.5), dict(shoulder=1.2, elbow=-0.9, wrist_pitch=0.0),
+    # leaning well forward, the elbow and the wrist wound right back (the fence moved to -10 cm for
+    # this); they whip forward. The fingertips head up only early on, so it lets go early, heading
+    # 20+ deg up (at 10 deg it threw a bit downwards, 2026-12-07). Swinging the shoulder as well, either
+    # way, threw shorter: forward it tips the fingertips down, and back it runs into the fence.
+    'overhand': (dict(shoulder=1.2, elbow=1.5, wrist_pitch=1.5), dict(shoulder=1.2, elbow=-0.3, wrist_pitch=-0.3),
                  0.0, D(20), D(45)),
     # upright, forearm out, wrist hanging; scoops up and forward, letting go 15-20 cm up, ~57 deg up
     'underhand': (dict(shoulder=0.0, elbow=-1.5, wrist_pitch=-1.5), dict(shoulder=0.6, elbow=-0.3, wrist_pitch=-0.3),
@@ -62,7 +63,7 @@ HOLD_MS = 300           # the follow-through is held this long (the gripper may 
 BASE_LIMIT = D(88)
 LOOK = (0.10, 0.32, 0.0)    # fingertip (r, z, pitch): the camera level, 36 cm up, sees people across the desk
 YAWS = [D(a) for a in (0, 30, -30, 60, -60)]
-MIN_X = -0.05           # the driver's fence
+MIN_X = -0.10           # the driver's fence
 
 
 def tip(j):
