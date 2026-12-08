@@ -53,10 +53,11 @@ takes its centre and long side from the outline. The charger (for now a phone) i
 
 The ball is found by name and picked like the AirPods case: base lined up, placed by a look from
 straight above. A person is found by name from a level camera, and the base turns to the middle of
-them. The throw is one trajectory the board plays: leaning forward with the elbow and wrist cocked
-back, every joint swings forward together and the gripper opens where the ball carries furthest.
-The servos are near their top speed, so it lets go at about 2 m/s, about 60 cm before drag. The
-arm can't wind up behind itself (the fence), and an underhand lob reached only 0.4 m.
+them. The throw is an underhand scoop, one trajectory the board plays: from upright with the
+forearm out and the wrist hanging, every joint swings up and forward together near the servos' top
+speed. The gripper opens where the ball carries furthest, but only in the second half of the swing:
+the servos lag at the start. It lets go at about 1.6 m/s, 57 deg up: about 0.3 m before drag. The
+desk below and the fence behind keep an underhand swing from going faster.
 
 ## Motion
 

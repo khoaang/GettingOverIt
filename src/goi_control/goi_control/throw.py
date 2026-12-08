@@ -3,14 +3,19 @@ wrist camera and throw the ball at them. The driver and host/detector_server.py 
 
     ros2 run goi_control throw             # find the ball, pick it up, throw it
     ros2 run goi_control throw --hand      # hand it the ball when the gripper opens instead
-    ros2 run goi_control throw --plan      # just print the throw: speeds, release angle, reach
+    ros2 run goi_control throw --release 20   # let go 20 ms later than planned (-20: earlier)
+    ros2 run goi_control throw --plan      # just print the throws: speeds, release angle, reach
 
 The person has to stand out of the arm's reach (a metre off is plenty): the throw is a fast swing.
-The throw is a flick, one trajectory played on the board: from leaning forward with the elbow and
-wrist cocked back, every joint swings forward together, and the gripper opens where the ball would
-carry furthest. The servos are near their top speed (the wrist turns 7 rad/s), so it lets go at
-about 2 m/s, 40 cm up: about 60 cm before drag. Searched over start and end poses that keep clear
-of the fence behind the base and the desk; an underhand lob did 0.4 m at best.
+A throw is one trajectory played on the board, every joint turning together near the servos' top
+speed, the gripper opening where the ball would carry furthest, but only in the second half of the
+swing: the servos lag at the start, and the fingers let go before the arm was moving.
+
+Underhand: from upright with the forearm out and the wrist hanging, fingertips 6 cm over the desk,
+it scoops up and forward and lets go at about 1.6 m/s, 57 deg up: about 0.3 m before drag. That is
+as far as it goes: an underhand swing has to finish low and forward, and the desk below and the
+fence behind keep it slow. An overhand flick (from leaning over, elbow and wrist cocked back) is
+faster, but past its first half the fingertips head down at the desk.
 """
 import argparse
 import json
@@ -30,11 +35,13 @@ from goi_control.fetch import Fetch, k210_port
 from goi_control.record import Record
 
 D = math.radians
-WIND_UP = dict(shoulder=0.8, elbow=0.6, wrist_pitch=0.9)      # leaning forward, elbow and wrist cocked back
-FOLLOW = dict(shoulder=0.4, elbow=-1.2, wrist_pitch=-0.9)      # fingertips forward and down, 10 cm over the desk
-SWING_MS = 260          # the elbow and the wrist turn 1.8 rad: about as fast as the servos go
+# (wind-up, follow-through, ms): searched over start and end poses that stay clear of the fence
+# behind the base and the desk, the busiest joint turning 6 rad/s, about as fast as the servos go.
+SWINGS = {
+    'under': (dict(shoulder=0.0, elbow=-1.5, wrist_pitch=-1.5),     # upright, forearm out, wrist hanging
+              dict(shoulder=0.6, elbow=-0.3, wrist_pitch=-0.3), 200),
+}
 STEP_MS = 20
-OPEN_LEAD_MS = 40       # the gripper starts letting go this long after it is told
 LOOK = (0.10, 0.32, 0.0)    # fingertip (r, z, pitch): the camera level, 36 cm up, sees people across the desk
 YAWS = [D(a) for a in (0, 30, -30, 60, -60)]
 MIN_X = -0.05           # the driver's fence
@@ -46,17 +53,19 @@ def tip(j):
     return x, z
 
 
-def plan(yaw):
-    """The swing as [(ms, joints)], the index at which to open the gripper, and the fingertips'
-    speed (m/s) and direction of travel when it opens. Abort if any point is behind the fence."""
-    n = SWING_MS // STEP_MS
-    pts = [{name: WIND_UP[name] + (FOLLOW[name] - WIND_UP[name]) * i / n for name in WIND_UP} for i in range(n + 1)]
+def plan(yaw, style='under', shift_ms=0):
+    """The swing as [(ms, joints)], the index at which to open the gripper (moved by shift_ms), and
+    the fingertips' speed (m/s) and direction of travel when it opens. Abort if any point is behind
+    the fence."""
+    wind_up, follow, swing_ms = SWINGS[style]
+    n = swing_ms // STEP_MS
+    pts = [{name: wind_up[name] + (follow[name] - wind_up[name]) * i / n for name in wind_up} for i in range(n + 1)]
     for j in pts:
         chain = k.chain_points(yaw, j['shoulder'], j['elbow'], j['wrist_pitch'])
         if min(p[0] for p in chain.values()) < MIN_X + 0.005:
-            raise Abort('the swing would go behind the fence: turn further to the side, or change WIND_UP')
+            raise Abort('the swing would go behind the fence: turn further to the side, or change SWINGS')
     best = None
-    for i in range(1, n):
+    for i in range(math.ceil(n / 2), n):
         (r0, z0), (r1, z1) = tip(pts[i - 1]), tip(pts[i + 1])
         heading = math.atan2(z1 - z0, r1 - r0)
         speed = math.hypot(r1 - r0, z1 - z0) / (2 * STEP_MS / 1000)
@@ -66,8 +75,8 @@ def plan(yaw):
         if best is None or far > best[0]:
             best = (far, i, heading, speed)
     _, i, heading, speed = best
-    lead = round(OPEN_LEAD_MS / STEP_MS)
-    return [(STEP_MS * m, p) for m, p in enumerate(pts)], max(1, i - lead), speed, heading
+    i = min(n, max(1, i + round(shift_ms / STEP_MS)))
+    return [(STEP_MS * m, p) for m, p in enumerate(pts)], i, speed, heading
 
 
 def reach(speed, heading, height):
@@ -150,12 +159,13 @@ class Thrower:
         self.arm.close_gripper(position=self.hold)
         self.log(f'holding the ball: gripper stopped at {stop:.2f} rad')
 
-    def throw(self, yaw):
-        points, release, speed, heading = plan(yaw)
+    def throw(self, yaw, style='under', shift_ms=0):
+        wind_up, follow, _ = SWINGS[style]
+        points, release, speed, heading = plan(yaw, style, shift_ms)
         height = tip(points[release][1])[1] - self.cfg['table_z']
-        self.log(f'throwing: {speed:.1f} m/s, {math.degrees(heading):.0f} deg up, about '
+        self.log(f'throwing {style}hand, letting go {points[release][0]} ms in: {speed:.1f} m/s, {math.degrees(heading):.0f} deg up, about '
                  f'{reach(speed, heading, height):.1f} m without drag')
-        self.arm.move(base=yaw, wrist_roll=0.0, gripper=self.hold, **WIND_UP)
+        self.arm.move(base=yaw, wrist_roll=0.0, gripper=self.hold, **wind_up)
         for n in (3, 2, 1):
             self.log(f'{n}...')
             self.arm.wait(0.7)
@@ -165,7 +175,7 @@ class Thrower:
             msg.points.append(JointTrajectoryPoint(
                 positions=[yaw, j['shoulder'], j['elbow'], j['wrist_pitch'], 0.0, grip], time_from_start=duration(ms)))
         self.arm.pub.publish(msg)
-        self.arm.commanded.update(dict(base=yaw, wrist_roll=0.0, gripper=GRIPPER_OPEN, **FOLLOW))
+        self.arm.commanded.update(dict(base=yaw, wrist_roll=0.0, gripper=GRIPPER_OPEN, **follow))
         self.arm.wait(points[-1][0] / 1000 + 0.5)
         self.arm.to_rest()
 
@@ -174,12 +184,15 @@ def main():
     ap = argparse.ArgumentParser(description='Throw a ping-pong ball at a person.')
     ap.add_argument('--plan', action='store_true', help='only print the throw')
     ap.add_argument('--hand', action='store_true', help='take the ball from a hand instead of finding it')
+    ap.add_argument('--release', type=int, default=0, metavar='MS',
+                    help='let go this many ms later (earlier if negative) than planned')
     a, ros_args = ap.parse_known_args()
+    style = 'under'
     if a.plan:
-        for yaw in (0.0, D(30), D(60)):
-            points, release, speed, heading = plan(yaw)
+        for style in SWINGS:
+            points, release, speed, heading = plan(0.0, style, a.release)
             r, z = tip(points[release][1])
-            print(f'yaw {math.degrees(yaw):.0f}: open at {points[release][0]} ms, fingertips at r {r * 100:.0f} cm '
+            print(f'{style}hand: of {points[-1][0]} ms, open at {points[release][0]} ms, fingertips at r {r * 100:.0f} cm '
                   f'z {z * 100:.0f} cm, {speed:.1f} m/s, {math.degrees(heading):.0f} deg up, '
                   f'about {reach(speed, heading, z + 0.017):.1f} m without drag')
         return
@@ -193,7 +206,7 @@ def main():
             f = Fetch(node, 'ball')
             t = Thrower(node, f)
             t.pick(f)
-        t.throw(t.find_person())
+        t.throw(t.find_person(), style, a.release)
     except Abort as e:
         node.get_logger().error(str(e))
     finally:
