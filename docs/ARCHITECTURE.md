@@ -31,8 +31,10 @@ takes its centre and long side from the outline. The charger (for now a phone) i
 ## Push stroke
 
 1. Close the gripper into a pad and move it above the rail's channel, beside the base.
-2. Lower the pad until it presses into the desk.
-3. Sweep the pad along the rail. The pad stays planted, so the base slides the other way.
+2. Lower the pad until it presses into the desk (9 mm past it pushing, 16 mm pulling). It comes
+   down already moving the way the stroke goes; straight down, digging in shoved the base back.
+3. Sweep the pad 10 cm along the rail. The pad stays planted, so the base slides the other way.
+   A stroke that crosses the crossbar's edge is planted at the bar's height.
 4. Lift the pad and return to the start pose.
 5. Measure the new rail position and decide whether another stroke is needed.
 
