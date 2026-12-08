@@ -83,10 +83,24 @@ class Throw:
     def __init__(self, name, points, release, speed, elev, height):
         self.name, self.points, self.release = name, points, release
         self.speed, self.elev, self.height = speed, elev, height
+        self.roll = 0.0
 
     @property
     def reach(self):
         return reach(self.speed, self.elev, self.height)
+
+
+def _roll(base, j, v):
+    """Wrist roll that puts the fingers' closing line square to the ball's velocity `v`, so it
+    leaves between them or past their tips rather than into one. At roll 0 they close across the
+    arm's plane: thrown sidearm, the ball went into a finger (2026-12-07)."""
+    p = k.fk(base, j['shoulder'], j['elbow'], j['wrist_pitch'])[3]
+    g = (math.cos(p) * math.cos(base), math.cos(p) * math.sin(base), math.sin(p))     # the way the fingers point
+    t = (-math.sin(base), math.cos(base), 0.0)                                         # the closing line at roll 0
+    n = (g[1] * t[2] - g[2] * t[1], g[2] * t[0] - g[0] * t[2], g[0] * t[1] - g[1] * t[0])
+    dot = lambda a, b: sum(x * y for x, y in zip(a, b))
+    roll = math.atan2(-dot(v, t), dot(v, n))
+    return (roll + math.pi / 2) % math.pi - math.pi / 2       # the fingers are symmetric
 
 
 def _swing(name, wind_up, follow, twist, most_off, aim, turn, table_z):
@@ -107,6 +121,7 @@ def _swing(name, wind_up, follow, twist, most_off, aim, turn, table_z):
         if not D(35) < elev < D(70) or abs(off) > most_off:
             continue
         t = Throw(name, None, i, math.hypot(vh, v[2]), elev, height)
+        t.roll = _roll(rel[i], pts[i], v)
         if best is None or t.reach > best[0].reach:
             best = (t, off)     # where the ball goes, from the base's heading
     if best is None:
@@ -218,16 +233,17 @@ class Thrower:
     def throw(self, aim, shift_ms=0):
         t = plan(aim, self.cfg['table_z'], shift_ms)
         self.log(f'throwing {t.name}, letting go {t.points[t.release][0]} ms in: {t.speed:.1f} m/s, '
-                 f'{math.degrees(t.elev):.0f} deg up, about {t.reach:.1f} m without drag')
+                 f'{math.degrees(t.elev):.0f} deg up, about {t.reach:.1f} m without drag, wrist rolled '
+                 f'{math.degrees(t.roll):.0f} deg')
         _, base, j = t.points[0]
-        self.arm.move(base=base, wrist_roll=0.0, gripper=self.hold, **j)
+        self.arm.move(base=base, wrist_roll=t.roll, gripper=self.hold, **j)
         msg = JointTrajectory(joint_names=['base', 'shoulder', 'elbow', 'wrist_pitch', 'wrist_roll', 'gripper'])
         for i, (ms, base, j) in enumerate(t.points[1:], start=1):
             grip = self.hold if i < t.release else GRIPPER_OPEN
             msg.points.append(JointTrajectoryPoint(
-                positions=[base, j['shoulder'], j['elbow'], j['wrist_pitch'], 0.0, grip], time_from_start=duration(ms)))
+                positions=[base, j['shoulder'], j['elbow'], j['wrist_pitch'], t.roll, grip], time_from_start=duration(ms)))
         self.arm.pub.publish(msg)
-        self.arm.commanded.update(dict(base=base, wrist_roll=0.0, gripper=GRIPPER_OPEN, **j))
+        self.arm.commanded.update(dict(base=base, wrist_roll=t.roll, gripper=GRIPPER_OPEN, **j))
         self.arm.wait(t.points[-1][0] / 1000 + 0.1)
         self.arm.to_rest()
 
@@ -246,7 +262,8 @@ def main():
             t = plan(D(aim), table_z, a.release)
             print(f'person at {aim:3d} deg: {t.name}, base {math.degrees(t.points[0][1]):.0f} -> '
                   f'{math.degrees(t.points[-1][1]):.0f} deg, open at {t.points[t.release][0]} ms, {t.speed:.1f} m/s, '
-                  f'{math.degrees(t.elev):.0f} deg up, {t.height * 100:.0f} cm up, about {t.reach:.2f} m without drag')
+                  f'{math.degrees(t.elev):.0f} deg up, {t.height * 100:.0f} cm up, about {t.reach:.2f} m without drag, '
+                  f'roll {math.degrees(t.roll):.0f} deg')
         return
     rclpy.init(args=ros_args)
     node = rclpy.create_node('throw')
