@@ -229,21 +229,20 @@ def find_rod(img, box, pad=6):
 
 
 def find_block(img, near, area, window=80):
-    """(centre, unit vector along its longer side), in pixels, of something small and boxy (an
-    earbuds case) seen from straight above, or None.
+    """(centre, unit vector along its longer side), in pixels, of something small, white and
+    boxy (an earbuds case) seen from straight above, or None.
 
-    It is looked for around pixel `near`, where it is expected, as the blob that differs from the
-    edge of that window and covers about `area` pixels. One that runs off the window is something
-    bigger (a sheet of paper, the rail)."""
+    It is looked for around pixel `near`, where it is expected, as the white blob of about `area`
+    pixels. By colour, not by how it differs from its surroundings: lying on the edge of a mat it
+    took in part of the mat and read 80 deg out. One that runs off the window is something bigger
+    (a sheet of paper)."""
     height, width = img.shape[:2]
     x1, y1 = max(0, int(near[0]) - window), max(0, int(near[1]) - window)
     x2, y2 = min(width, int(near[0]) + window), min(height, int(near[1]) + window)
     if x2 - x1 < window or y2 - y1 < window:
         return None
-    lab = cv2.cvtColor(cv2.GaussianBlur(img, (3, 3), 0), cv2.COLOR_BGR2LAB)[y1:y2, x1:x2].astype(np.float32)
-    border = np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]])
-    edge = np.median(border, axis=0)
-    mask = (np.abs(lab - edge) / (np.median(np.abs(border - edge), axis=0) + 2)).max(axis=2) > 4
+    hsv = cv2.cvtColor(cv2.GaussianBlur(img, (3, 3), 0), cv2.COLOR_BGR2HSV)[y1:y2, x1:x2]
+    mask = (hsv[..., 2] > 200) & (hsv[..., 1] < 60)
     mask = cv2.morphologyEx(mask.astype(np.uint8) * 255, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
     n, labels, stats, centres = cv2.connectedComponentsWithStats(mask)
     best = None

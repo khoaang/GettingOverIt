@@ -88,6 +88,10 @@ class Block:
         # its narrow side. 16 cm off to the side it came in at 45 deg and missed three times.
         self.max_off = 0.04
         self.see_from = 0.12     # m from the base axis: from straight above it was found at 15 cm
+        # Gripper readings, rad from where the fingers touch it: clean grips stopped 0.00-0.03 past
+        # touching, one at 0.07 (held_slack past) had lost it by the time it was lifted, and ones
+        # 0.4 short (grip_window) had it askew or by its ends.
+        self.held_slack, self.grip_window = 0.08, 0.25
 
     def see(self, fetch, img, q):
         boxes = fetch.detect(img, self.labels)

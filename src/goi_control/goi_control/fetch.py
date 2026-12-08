@@ -586,6 +586,8 @@ class Fetch:
         self.arm.transfer(polar(x, y, z, pitch, BACKOFF))
         self.arm.go(polar(x, y, z, pitch))
         command, held_below = grip_for(self.item.width, self.item.squeeze)
+        if hasattr(self.item, 'held_slack'):
+            held_below = command - self.item.squeeze + self.item.held_slack
         self.arm.close_gripper(position=command)
         self.arm.wait(0.4)
         contact = self.arm.joints['gripper']
@@ -605,7 +607,7 @@ class Fetch:
         self.arm.wait(0.3)
         after = self.arm.joints['gripper']
         self.record.photo(self.cam.photo(), held=True, contact=contact, after=after)
-        if after > contact + 0.1:
+        if after > min(contact + 0.1, held_below):
             self.log(f'slipped: gripper closed from {contact:.2f} to {after:.2f} rad on lifting')
             self.arm.open_gripper()
             self.arm.to_rest()
