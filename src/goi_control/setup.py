@@ -21,6 +21,7 @@ setup(
         'console_scripts': [
             'fetch = goi_control.fetch:main',
             'charge = goi_control.charge:main',
+            'throw = goi_control.throw:main',
         ],
     },
 )
