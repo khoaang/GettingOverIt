@@ -34,8 +34,8 @@ CARRY_Z = 0.12            # fingertip height for sideways moves
 STEP_MS = 150             # Cartesian paths are sampled this far apart; the board interpolates
 # Every move is timed by how far its busiest joint turns, so it looks the same speed whether it
 # is long or short: on average CRUISE, at the fastest MAX_SPEED.
-CRUISE = 1.7              # rad/s
-MAX_SPEED = 2.1           # rad/s (2.2 looked violent)
+CRUISE = 2.0              # rad/s
+MAX_SPEED = 2.2           # rad/s (2.2 looked violent at first; fine for demos since)
 # Points per board trajectory: more arrive as several packets, which can overflow the board's
 # 256-byte serial buffer, and then the move never starts.
 MAX_POINTS = 16
@@ -117,7 +117,7 @@ class Arm:
         msg.points = [JointTrajectoryPoint(positions=[float(v) for v in joints.values()],
                                            time_from_start=duration(ms))]
         self.pub.publish(msg)
-        self.wait(ms / 1000 + 0.1)
+        self.wait(ms / 1000 + 0.05)
 
     def open_gripper(self, ms=500):
         self.move(ms, gripper=GRIPPER_OPEN)
@@ -181,7 +181,7 @@ class Arm:
                                                    time_from_start=duration(i * step_ms)))
         self.commanded.update(path[-1])
         self.pub.publish(msg)
-        self.wait(len(path) * step_ms / 1000 + 0.15)
+        self.wait(len(path) * step_ms / 1000 + 0.1)
 
     # --- composites -------------------------------------------------------
     def to_rest(self, ms=None):

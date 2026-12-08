@@ -26,6 +26,7 @@ BAUD = 1500000      # the prompt starts at 115200, where a picture takes 1.4 s; 
 # and room light alone changed enough over an afternoon to break it.
 _SHOT = '''
 import sensor
+import lcd
 from machine import UART
 from hiwonder import fill_light
 fill_light().fill_onoff(1)
@@ -33,16 +34,32 @@ sensor.reset()
 sensor.set_pixformat(sensor.RGB565)
 sensor.set_framesize(sensor.QVGA)
 sensor.skip_frames(time=1200)
+lcd.init()
+busy = False
+def live(t):
+    if not busy:
+        lcd.display(sensor.snapshot())
 def shot(q):
+    global busy
+    busy = True
     sensor.snapshot()
-    b = sensor.snapshot().compress(quality=q).to_bytes()
+    img = sensor.snapshot()
+    lcd.display(img)
+    b = img.compress(quality=q).to_bytes()
     print("@@LEN %d %d" % (len(b), sum(b) & 65535))
     UART.repl_uart().write(b)
+    busy = False
+'''
+# The K210's own screen shows every photo, and with live=True a live view in between, from a
+# timer that waits while a photo is being taken and sent.
+_LIVE = '''
+from machine import Timer
+tick = Timer(Timer.TIMER0, Timer.CHANNEL0, mode=Timer.MODE_PERIODIC, period=150, callback=live)
 '''
 
 
 class WristCam:
-    def __init__(self, port, boot_wait=6.0):
+    def __init__(self, port, boot_wait=6.0, live=True):
         s = self.ser = serial.Serial()
         s.port = port
         s.baudrate, s.timeout = 115200, 0.2
@@ -57,7 +74,7 @@ class WristCam:
             raise RuntimeError(f'no MicroPython prompt on {s.port} (is that the K210?)')
         s.write(b'\x05')            # paste mode
         self._read(0.3)
-        for line in _SHOT.strip().splitlines():
+        for line in (_SHOT + (_LIVE if live else '')).strip().splitlines():
             s.write(line.encode() + b'\r')
             time.sleep(0.01)
         s.write(b'\x04')

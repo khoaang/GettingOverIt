@@ -82,6 +82,10 @@ class Block:
         self.grasp_z, self.max_tilt = cfg['table_z'] + self.height / 2, 0.01
         self.max_skew = math.radians(25)        # further round, it is wider than the open gripper
         self.squeeze = 0.2                      # hard and smooth
+        # Grasped with the base lined up so it is within this of straight ahead, m: there the arm
+        # reaches it 65-80 deg down, steep enough for the wrist to roll the fingers square across
+        # its narrow side. 16 cm off to the side it came in at 45 deg and missed three times.
+        self.max_off = 0.04
 
     def see(self, fetch, img, q):
         boxes = fetch.detect(img, self.labels)

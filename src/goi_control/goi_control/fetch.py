@@ -117,7 +117,7 @@ class Fetch:
         if not self.holding and self.arm.joints['gripper'] > GRIPPER_OPEN + 0.2:
             j['gripper'] = GRIPPER_OPEN     # closed fingers cover the bottom of the picture
         self.arm.move(**j)
-        self.arm.wait(0.15)                 # let it stop shaking
+        self.arm.wait(0.1)                  # let it stop shaking
         img = self.cam.photo()
         self.last_photo = self.record.photo(img, s=self.s, yaw=round(math.degrees(yaw)), pose=pose)
         return img, dict(self.arm.joints)
@@ -514,10 +514,15 @@ class Fetch:
         grasp, and what is left to do from there (to_go). Lined up well enough for the wrist to do
         the rest, or failing that the best lined up."""
         best, here, w = None, None, self.cfg['strain_weight']
-        for s in sorted({*np.round(np.arange(self.rail.s_min, self.rail.s_max + 1e-9, 0.01), 3), self.s}):
+        max_off = getattr(self.item, 'max_off', None)
+        if max_off is not None and not any(abs(self.in_base(desk, s)[1]) <= max_off for s in self.rail_steps()):
+            max_off = None          # the rail doesn't go that far: the best it can do will have to do
+        for s in sorted({*self.rail_steps(), self.s}):
             x, y = self.in_base(desk, s)
             pick = self.strain(x, y, self.item.grasp_z)
             if pick is None or math.hypot(x, y) < self.cfg['see_from']:
+                continue
+            if max_off is not None and abs(y) > max_off:
                 continue
             # The base stops within about half the tolerance: the grasp has to work there too.
             m = self.cfg['tolerance'] / 2
@@ -539,6 +544,9 @@ class Fetch:
         if here is not None and here <= best[0] + self.cfg['stay_within']:
             return float(self.s)
         return best[1]
+
+    def rail_steps(self):
+        return np.round(np.arange(self.rail.s_min, self.rail.s_max + 1e-9, 0.01), 3)
 
     def pick_here(self, x, y, turn):
         z, r = self.item.grasp_z, math.hypot(x, y)
