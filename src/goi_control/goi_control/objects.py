@@ -87,6 +87,7 @@ class Block:
         # reaches it 65-80 deg down, steep enough for the wrist to roll the fingers square across
         # its narrow side. 16 cm off to the side it came in at 45 deg and missed three times.
         self.max_off = 0.04
+        self.see_from = 0.12     # m from the base axis: from straight above it was found at 15 cm
 
     def see(self, fetch, img, q):
         boxes = fetch.detect(img, self.labels)
@@ -128,6 +129,8 @@ class Block:
         if block is None:
             return None
         (u, v), (du, dv) = block
+        half = 0.5 * math.sqrt(self.width * self.length) * eye.fx / depth
+        fetch.mark([(u - half, v - half, u + half, v + half, self.name)])
         centre, a, b = (fetch.on_table((u + t * du, v + t * dv), q, self.height) for t in (0, -15, 15))
         if centre is None or a is None or b is None:
             return None

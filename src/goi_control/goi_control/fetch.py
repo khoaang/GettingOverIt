@@ -194,9 +194,19 @@ class Fetch:
         try:
             found = json.load(urllib.request.urlopen(request, timeout=20))['detections']
             self.record.event('detect', photo=getattr(self, 'last_photo', None), labels=labels, found=found)
+            self.mark([(*d['box'], f"{d['label']} {d['conf']:.2f}") for d in found[:3]])
             return found
         except OSError as e:
             raise Abort(f'no detector at {self.cfg["detector_url"]} ({e}); run host/detector_server.py')
+
+    def mark(self, boxes):
+        """Show what was found on the K210's screen. Only for show: a failure here is ignored."""
+        if not boxes:
+            return
+        try:
+            self.cam.mark(boxes)
+        except Exception as e:      # noqa: BLE001 the run matters more than the screen
+            self.log(f'could not mark the K210 screen: {e}')
 
     def stations(self):
         """Rail positions to search from, nearest first: from each, the sweep covers about 25 cm
@@ -527,7 +537,7 @@ class Fetch:
         for s in sorted({*self.rail_steps(), self.s}):
             x, y = self.in_base(desk, s)
             pick = self.strain(x, y, self.item.grasp_z)
-            if pick is None or math.hypot(x, y) < self.cfg['see_from']:
+            if pick is None or math.hypot(x, y) < self.see_from():
                 continue
             if max_off is not None and abs(y) > max_off:
                 continue
@@ -551,6 +561,11 @@ class Fetch:
         if here is not None and here <= best[0] + self.cfg['stay_within']:
             return float(self.s)
         return best[1]
+
+    def see_from(self):
+        """How close in (m from the base axis) the object can still be found. Something boxy is
+        looked at from straight above, which works closer in than the views from behind."""
+        return getattr(self.item, 'see_from', self.cfg['see_from'])
 
     def rail_steps(self):
         return np.round(np.arange(self.rail.s_min, self.rail.s_max + 1e-9, 0.01), 3)
@@ -577,12 +592,24 @@ class Fetch:
         self.log(f'{self.item.width * 1000:.0f} mm wide: gripper told {command:.2f} rad, stopped at {contact:.2f}')
         self.record.event('grasp', at=(x, y), s=self.s, width=self.item.width, command=command, contact=contact,
                           held=contact <= held_below)
-        if contact > held_below:
+        wide = getattr(self.item, 'grip_window', None)
+        if contact > held_below or (wide is not None and contact < command - self.item.squeeze - wide):
+            why = 'closed on nothing' if contact > held_below else \
+                f'stopped {command - self.item.squeeze - contact:.2f} rad wide: caught askew or by its ends'
             self.arm.open_gripper()
             self.arm.go(polar(x, y, z, pitch, BACKOFF))
             self.arm.to_rest()
-            raise Missed('gripper closed on nothing')
+            raise Missed(f'gripper {why}')
         self.arm.go(polar(x, y, z + LIFT, pitch))
+        # Still held once off the desk? Slipping out, it closes further.
+        self.arm.wait(0.3)
+        after = self.arm.joints['gripper']
+        self.record.photo(self.cam.photo(), held=True, contact=contact, after=after)
+        if after > contact + 0.1:
+            self.log(f'slipped: gripper closed from {contact:.2f} to {after:.2f} rad on lifting')
+            self.arm.open_gripper()
+            self.arm.to_rest()
+            raise Missed('slipped out on lifting')
         self.holding = True
         remember(self.item.name, at=None)
 
@@ -635,8 +662,8 @@ class Fetch:
         set_z, best = self.item.grasp_z + 0.01, None
         # Something picked up lined up with the base (max_off) has to be set down far enough out
         # to be seen straight ahead.
-        min_x = self.cfg['see_from'] + 0.01 if getattr(self.item, 'max_off', None) is not None else 0.0
-        for r in np.arange(self.cfg['see_from'], 0.30, 0.02):      # where it can be seen again
+        min_x = self.see_from() + 0.01 if getattr(self.item, 'max_off', None) is not None else 0.0
+        for r in np.arange(self.see_from(), 0.30, 0.02):      # where it can be seen again
             for yaw in np.radians(np.arange(-80, 81, 10)):
                 x, y = r * math.cos(yaw), r * math.sin(yaw)
                 desk = self.in_desk((x, y))
@@ -647,7 +674,7 @@ class Fetch:
                 for s in rails:
                     bx, by = self.in_base(desk, s)
                     pick = self.strain(bx, by, self.item.grasp_z)
-                    if pick is None or math.hypot(bx, by) < self.cfg['see_from'] \
+                    if pick is None or math.hypot(bx, by) < self.see_from() \
                             or self.askew(bx, by, yaw) > self.item.max_skew or (min_x and abs(by) > self.item.max_off):
                         continue
                     cost = abs(s - self.s) + w * (put + pick) + self.to_go(s)

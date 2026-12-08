@@ -27,6 +27,7 @@ BAUD = 1500000      # the prompt starts at 115200, where a picture takes 1.4 s; 
 _SHOT = '''
 import sensor
 import lcd
+import time
 from machine import UART
 from hiwonder import fill_light
 fill_light().fill_onoff(1)
@@ -36,9 +37,20 @@ sensor.set_framesize(sensor.QVGA)
 sensor.skip_frames(time=1200)
 lcd.init()
 busy = False
+marks = []
+until = 0
 def live(t):
     if not busy:
-        lcd.display(sensor.snapshot())
+        img = sensor.snapshot()
+        if marks and time.ticks_diff(until, time.ticks_ms()) > 0:
+            for x, y, w, h, text in marks:
+                img.draw_rectangle(x, y, w, h, color=(0, 255, 0), thickness=2)
+                img.draw_string(x + 2, max(0, y - 14), text, color=(0, 255, 0), scale=1.5)
+        lcd.display(img)
+def mark(ms, keep=3000):
+    global marks, until
+    marks = ms
+    until = time.ticks_add(time.ticks_ms(), keep)
 def shot(q):
     global busy
     busy = True
@@ -116,6 +128,15 @@ class WristCam:
                     return img
             time.sleep(0.3)
         raise RuntimeError('no picture from the K210')
+
+    def mark(self, boxes):
+        """Draw boxes on the K210's live view for a few seconds: [(x1, y1, x2, y2, text)] in
+        pixels of the last photo."""
+        ms = [(int(x1), int(y1), max(1, int(x2 - x1)), max(1, int(y2 - y1)), str(text).replace("'", ''))
+              for x1, y1, x2, y2, text in boxes]
+        self.ser.reset_input_buffer()
+        self.ser.write(b'mark(%s)\r' % repr(ms).encode())
+        self._read(0.5, until=b'>>> ')
 
     def close(self):
         self.ser.close()
