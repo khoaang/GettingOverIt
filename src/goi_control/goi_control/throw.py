@@ -44,8 +44,11 @@ SWINGS = {
 STEP_MS = 20
 # Told to swing faster than they can turn (8.6 rad/s; about 6.5 is their top), the servos run flat
 # out the whole way, and they trail the command: the gripper is told to open this much after the
-# commanded swing passes the release point. Too early at +0 with a 200 ms swing (2026-12-07).
-LAG_MS = 80
+# commanded swing passes the release point. Too early at +0 with a 200 ms swing and at +80 with
+# this one (2026-12-07). Loaded, they turn about 5 rad/s: the elbow's 1.2 rad takes ~250 ms, plus
+# ~30 ms to send the swing, so the arm gets to the release point (5/7 of the way) at about 230 ms.
+# The driver doesn't read the servos during a trajectory, so this is reckoned, not measured.
+LAG_MS = 150
 HOLD_MS = 300           # the follow-through is held this long (the gripper may open in it)
 LOOK = (0.10, 0.32, 0.0)    # fingertip (r, z, pitch): the camera level, 36 cm up, sees people across the desk
 YAWS = [D(a) for a in (0, 30, -30, 60, -60)]
