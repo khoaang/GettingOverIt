@@ -35,7 +35,7 @@ import cv2
 import numpy as np
 import rclpy
 from arm_driver import kinematics as k
-from arm_driver.arm import CARRY_Z, GRIPPER_OPEN, MAX_POINTS, Abort, Arm, duration, polar, solve
+from arm_driver.arm import CARRY_Z, GRIPPER_OPEN, MAX_POINTS, Abort, Arm, duration, polar, solve, solve_exact
 from arm_driver.reachability import easiest, ik_fenced, reachable, strain
 from std_msgs.msg import Float64
 from goi_perception import config
@@ -479,7 +479,7 @@ class Fetch:
             raise Abort(f'({x * 100:.0f}, {y * 100:.0f}) cm from the base is out of reach')
         r, yaw, zz, p = approach(x, y, z, pitch)
         # The approach and the lift may tilt the gripper a little (Arm.go), the grasp itself may not.
-        if solve(r * math.cos(yaw), r * math.sin(yaw), zz, p) is None \
+        if (solve_exact if pitch < -math.pi / 2 else solve)(r * math.cos(yaw), r * math.sin(yaw), zz, p) is None \
                 or (pitch >= -math.pi / 2 and solve(x, y, z + LIFT, pitch) is None):
             raise Abort(f'no approach to ({x * 100:.0f}, {y * 100:.0f}) cm')
         return pitch
@@ -605,7 +605,13 @@ class Fetch:
         roll, rise = roll_for(skew(math.atan2(y, x), turn, self.item.period), pitch, self.item.max_tilt)
         z += rise
         self.arm.move(400, gripper=GRIPPER_OPEN, wrist_roll=roll)
-        self.arm.transfer(approach(x, y, z, pitch))
+        if pitch < -math.pi / 2:
+            # Beside the base a straight path down is partly out of reach; in joint space the
+            # fingertips stay above the approach point all the way (checked from the look poses).
+            r, yaw, zz, p = approach(x, y, z, pitch)
+            self.arm.move(**solve_exact(r * math.cos(yaw), r * math.sin(yaw), zz, p))
+        else:
+            self.arm.transfer(approach(x, y, z, pitch))
         self.arm.go(polar(x, y, z, pitch), exact_pitch=pitch < -math.pi / 2)
         command, held_below = grip_for(self.item.width, self.item.squeeze)
         self.arm.close_gripper(position=command)
