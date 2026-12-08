@@ -38,10 +38,11 @@ D = math.radians
 # and highest angle up to let go at). Searched over start and end poses that keep the arm 6 cm off
 # the desk and clear of the fence, for the furthest throw. The base points at the person.
 SWINGS = {
-    # leaning forward, elbow up and the wrist cocked right back; elbow and wrist whip forward. The
-    # fingertips head up only early on: it lets go a fifth of the way in, 36 cm up, 17 deg up.
-    'overhand': (dict(shoulder=0.9, elbow=0.6, wrist_pitch=1.5), dict(shoulder=0.9, elbow=-0.9, wrist_pitch=0.0),
-                 0.0, D(10), D(45)),
+    # leaning well forward, elbow wound back and the wrist cocked right back; elbow and wrist whip
+    # forward. The fingertips head up only early on, so it lets go early, heading 20+ deg up (at
+    # 0.6/0.9 and 10 deg it threw a bit downwards, 2026-12-07).
+    'overhand': (dict(shoulder=1.2, elbow=1.0, wrist_pitch=1.5), dict(shoulder=1.2, elbow=-0.9, wrist_pitch=0.0),
+                 0.0, D(20), D(45)),
     # upright, forearm out, wrist hanging; scoops up and forward, letting go 15-20 cm up, ~57 deg up
     'underhand': (dict(shoulder=0.0, elbow=-1.5, wrist_pitch=-1.5), dict(shoulder=0.6, elbow=-0.3, wrist_pitch=-0.3),
                   0.5, D(35), D(70)),
@@ -55,8 +56,8 @@ STEP_MS = 20
 # send the swing, and the servos trail a command they can keep up with by a tick or two. Told
 # to go faster than they can (8.6 rad/s), they had trailed by over 100 ms; at 5 rad/s, +80 was
 # still early and +160 a little late, +120 about right (2026-12-07). Flat out they reach the
-# release point sooner but trail the command by more; reckoned to come out the same.
-LAG_MS = 120
+# release point sooner but trail the command by more; +120 overhand let go a bit late.
+LAG_MS = 100
 HOLD_MS = 300           # the follow-through is held this long (the gripper may open in it)
 BASE_LIMIT = D(88)
 LOOK = (0.10, 0.32, 0.0)    # fingertip (r, z, pitch): the camera level, 36 cm up, sees people across the desk
