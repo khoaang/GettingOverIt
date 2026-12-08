@@ -158,15 +158,48 @@ class Ball:
         # grip_at +- grip_tol; an empty gripper at about -0.05.
         self.squeeze = -0.07
         self.grip_at, self.grip_tol = -0.4, 0.3
+        # As for the AirPods case: grasped lined up with the base, steeply, and placed by a look
+        # from straight above. From the side, 28 cm out, the fingers nudged it 2 cm, three times.
+        self.max_off, self.see_from, self.over = 0.04, 0.12, 0.10
 
     def see(self, fetch, img, q):
         boxes = fetch.detect(img, self.labels)
-        at = fetch.on_table(boxes[0]['center'], q, self.height / 2) if boxes else None
-        if at is None:
-            at = Block.white_one(self, fetch, img, q)
-        if at is None:
+        rough = fetch.on_table(boxes[0]['center'], q, self.height / 2) if boxes else None
+        if rough is None:
+            rough = Block.white_one(self, fetch, img, q)
+        if rough is None:
             return None
+        r, yaw = math.hypot(*rough), math.atan2(rough[1], rough[0])
+        seen = fetch.look((r - fetch.eye.up, self.over, -math.pi / 2), yaw)
+        at = self.from_above(fetch, *seen, rough) if seen else None
+        at = rough if at is None else at
         return float(at[0]), float(at[1]), math.atan2(at[1], at[0]) % math.pi
+
+    def from_above(self, fetch, img, q, rough):
+        """Its centre, base-frame xy, from a picture taken above where it roughly is: the middle
+        of the white outline nearest where it was expected, which from above is right over the
+        ball's centre. None if nothing like it is there."""
+        eye = fetch.eye
+        origin, right, down, ahead = eye.frame(q)
+        to = np.array([*rough, fetch.cfg['table_z'] + self.height / 2]) - origin
+        depth = float(to @ ahead)
+        if depth <= 0.05:
+            return None
+        near = np.array([eye.cx + eye.fx * float(to @ right) / depth, eye.cy + eye.fx * float(to @ down) / depth])
+        size = eye.fx * self.width / depth            # its diameter in pixels
+        # Dimmer than find_white's cut: that takes only the lit top of a ball, off centre.
+        hsv = cv2.cvtColor(cv2.GaussianBlur(img, (3, 3), 0), cv2.COLOR_BGR2HSV)
+        mask = ((hsv[..., 2] > 170) & (hsv[..., 1] < 75)).astype(np.uint8) * 255
+        mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+        n, labels, stats, centres = cv2.connectedComponentsWithStats(mask)
+        balls = [i for i in range(1, n) if 0.5 * size < stats[i][2] < 1.8 * size]
+        if not balls:
+            return None
+        i = min(balls, key=lambda i: np.linalg.norm(centres[i] - near))
+        ys, xs = np.where(labels == i)
+        (u, v), _ = cv2.minEnclosingCircle(np.stack([xs, ys], 1).astype(np.float32))
+        fetch.mark([(u - size / 2, v - size / 2, u + size / 2, v + size / 2, 'ball')])
+        return fetch.on_table((u, v), q, self.height / 2)
 
 
 def item_for(name, cfg):
