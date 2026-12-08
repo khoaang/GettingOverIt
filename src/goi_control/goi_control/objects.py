@@ -98,28 +98,37 @@ class Block:
 
     def see(self, fetch, img, q):
         boxes = fetch.detect(img, self.labels)
+        white = self.white_one(fetch, img, q)
         rough = fetch.on_table(boxes[0]['center'], q, self.height / 2) if boxes else None
-        if rough is None:
-            rough = self.white_one(fetch, img, q)
+        if rough is None and white is not None:
+            rough = white[0]
         if rough is None:
             return None
         r, yaw = math.hypot(*rough), math.atan2(rough[1], rough[0])
-        seen = fetch.look((r - fetch.eye.up, self.over, -math.pi / 2), yaw)
-        if seen is None:        # too far out to get above: closer in it gets a proper look
-            return float(rough[0]), float(rough[1]), yaw % math.pi
-        return self.from_above(fetch, *seen, rough)
+        for over in (self.over, 0.07, 0.05):        # close to the base, only from lower down
+            seen = fetch.look((r - fetch.eye.up, over, -math.pi / 2), yaw)
+            if seen is not None:
+                return self.from_above(fetch, *seen, rough)
+        # Can't get above it. Its outline in this picture, put on the desk, still says which way
+        # it lies; failing that, guess it lies lined up with the arm (close to the base, that
+        # guess had it grasped the long way, 2026-12-07).
+        turn = (white[1] + self.turn) % math.pi if white is not None else yaw % math.pi
+        return float(rough[0]), float(rough[1]), turn
 
     def white_one(self, fetch, img, q):
-        """Base-frame xy of a white thing in the picture whose top, projected onto a plane at its
-        height, is about this size (paper is bigger, the shine on the desk isn't white), or None."""
+        """(base-frame xy, direction of its long side) of a white thing in the picture whose top,
+        projected onto a plane at its height, is about this size (paper is bigger, the shine on
+        the desk isn't white), or None."""
         for hull in find_white(img):
             pts = [fetch.on_table(uv, q, self.height) for uv in hull]
             if any(p is None for p in pts):
                 continue
-            (cx, cy), (w, l), _ = cv2.minAreaRect(np.array(pts, np.float32))
-            w, l = sorted((w, l))
+            rect = cv2.minAreaRect(np.array(pts, np.float32))
+            (cx, cy), (w, l) = rect[0], sorted(rect[1])
             if abs(w - self.width) < 0.015 and abs(l - self.length) < 0.02:
-                return np.array([cx, cy])
+                c = cv2.boxPoints(rect)
+                long = max((c[1] - c[0], c[2] - c[1]), key=np.linalg.norm)
+                return np.array([cx, cy]), math.atan2(long[1], long[0]) % math.pi
         return None
 
     def from_above(self, fetch, img, q, rough):
@@ -166,7 +175,8 @@ class Ball:
         boxes = fetch.detect(img, self.labels)
         rough = fetch.on_table(boxes[0]['center'], q, self.height / 2) if boxes else None
         if rough is None:
-            rough = Block.white_one(self, fetch, img, q)
+            white = Block.white_one(self, fetch, img, q)
+            rough = white[0] if white is not None else None
         if rough is None:
             return None
         r, yaw = math.hypot(*rough), math.atan2(rough[1], rough[0])

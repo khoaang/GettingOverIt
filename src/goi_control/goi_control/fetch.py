@@ -221,11 +221,13 @@ class Fetch:
             self.log(f'could not mark the K210 screen: {e}')
 
     def stations(self):
-        """Rail positions to search from, nearest first: from each, the sweep covers about 25 cm
-        of rail either way, so one within 15 cm of another adds nothing."""
+        """Rail positions to search from, nearest first: here, then every station along the rail.
+        The sweep covers about 25 cm either way, but things near the edge of it are seen cut off or
+        at a slant, so a station close by still gets its turn (skipping those within 15 cm, it
+        gave up on the charger after looking from one place, 2026-12-07)."""
         far = sorted((float(s) for s in np.arange(self.rail.s_min + 0.08, self.rail.s_max, 0.25)),
                      key=lambda s: abs(s - self.s))
-        return [self.s] + [s for s in far if abs(s - self.s) > 0.15]
+        return [self.s] + [s for s in far if abs(s - self.s) > 0.05]
 
     def find_here(self, expected=None):
         """The object in the base frame, (x, y, turn), looking from where the arm stands. None if
@@ -269,22 +271,35 @@ class Fetch:
     def container(self, label):
         return self.cfg['containers'].get(label, {'height': 0.06, 'moves': False})
 
-    def container_in(self, label, pose, yaw):
+    def container_in(self, label, pose, yaw, again=False):
         """Desk xy of the middle of a container seen from one view, or None. Its box in the
         picture covers the rim, so the middle is projected onto a plane partway up it."""
         seen = self.look(pose, yaw)
         boxes = self.detect(seen[0], self.cfg.get('names', {}).get(label, [label])) if seen else []
-        x1, y1, x2, y2 = boxes[0]['box'] if boxes else (0, 0, 0, 0)
-        if boxes and y2 > 236 and pose is not LOOK_NEAR and min(x1, y1) >= 3 and x2 <= 316:
-            return self.container_in(label, LOOK_NEAR, yaw)     # too close for this view: look nearer
-        if not boxes or min(x1, y1) < 3 or x2 > 316 or y2 > 236:
-            return None         # not there, or cut off by the frame, so its middle is a guess
-        middle = self.on_table(boxes[0]['center'], seen[1], height=self.container(label)['height'] / 2)
-        if middle is None:
+        # The detector's floor is low for pens; a container is big and plain, and below this it
+        # has picked up things across the room as the phone standing in for the charger.
+        boxes = [b for b in boxes if b['conf'] >= self.cfg['container_conf']]
+        if not boxes:
             return None
-        if not self.in_reach(*middle, label):
+        x1, y1, x2, y2 = boxes[0]['box']
+        height = self.container(label)['height'] / 2
+        middle = self.on_table(boxes[0]['center'], seen[1], height=height)
+        if min(x1, y1) < 3 or x2 > 316 or y2 > 236:
+            # Cut off by the frame, so its middle is a guess: look again from nearer, aimed at the
+            # guess (the phone standing in for the charger, 18 cm out, was cut off at the corner
+            # of LOOK_NEAR). Straight down from high enough to see all of it is out of reach.
+            if again or middle is None:
+                return None
+            return self.container_in(label, LOOK_NEAR, math.atan2(middle[1], middle[0]), again=True)
+        if middle is None or not self.in_reach(*middle, label):
             return None
-        return self.in_desk(middle)
+        desk = self.in_desk(middle)
+        # Somewhere no rail position reaches is a false sighting: twice a dark box at the back of
+        # the desk scored 0.2 as the phone (2026-12-07).
+        if rail_target_for((*desk, self.cfg['table_z'] + self.container(label)['height']), self.rail, self.s) is None:
+            self.log(f'ignoring a {label} at desk ({desk[0] * 100:.0f}, {desk[1] * 100:.0f}) cm: out of reach of the rail')
+            return None
+        return desk
 
     def find_container(self, label):
         """Desk xy of the middle of a container (a bowl), found by name."""
@@ -292,7 +307,7 @@ class Fetch:
         for s in self.stations():
             self.move_to(s, tolerance=0.06)
             aim = [self.in_base(last)] if last else []
-            for pose, yaw in self.views(aim)[:len(aim) + len(YAWS)]:
+            for pose, yaw in self.views(aim):     # the near sweep too: close in, the far one misses it
                 desk = self.container_in(label, pose, yaw)
                 if desk is not None:
                     self.log(f'{label} at desk ({desk[0] * 100:.0f}, {desk[1] * 100:.0f}) cm')
@@ -550,7 +565,7 @@ class Fetch:
         for s in sorted({*self.rail_steps(), self.s}):
             x, y = self.in_base(desk, s)
             pick = self.strain(x, y, self.item.grasp_z)
-            if pick is None or math.hypot(x, y) < self.see_from():
+            if pick is None or not self.see_from() <= math.hypot(x, y) <= self.cfg['pick_reach']:
                 continue
             if max_off is not None and abs(y) > max_off:
                 continue
@@ -559,6 +574,10 @@ class Fetch:
             if any(self.reachable(*self.in_base(desk, s + d), self.item.grasp_z, comfort=False) is None for d in (-m, m)):
                 continue
             off = self.askew(x, y, turn)
+            # Something boxy grasped too far askew is grasped the long way: the wrist can't roll
+            # far enough (2026-12-07, the AirPods case from 15 cm to the side). Not at all, then.
+            if off > self.item.max_skew and getattr(self.item, 'max_off', None) is not None:
+                continue
             cost = abs(s - self.s) + w * pick
             if off > self.item.max_skew:
                 cost += 10 * off
@@ -635,13 +654,17 @@ class Fetch:
         # Still held once off the desk? Slipping out, it closes further.
         self.arm.wait(0.3)
         after = self.arm.joints['gripper']
-        self.record.photo(self.cam.photo(), held=True, contact=contact, after=after)
+        try:            # only for the record: a camera hiccup here mustn't end the run
+            self.record.photo(self.cam.photo(), held=True, contact=contact, after=after)
+        except RuntimeError as e:
+            self.log(f'no picture of the grip ({e})')
         if after > min(contact + 0.1, held_below):
             self.log(f'slipped: gripper closed from {contact:.2f} to {after:.2f} rad on lifting')
             self.arm.open_gripper()
             self.arm.to_rest()
             raise Missed('slipped out on lifting')
         self.holding = True
+        self.grip_limit = min(contact + 0.1, held_below)     # closed past this: it has been dropped
         remember(self.item.name, at=None)
 
     def put_here(self, x, y, drop_from=None):
@@ -649,6 +672,14 @@ class Fetch:
         z = self.item.grasp_z + 0.01 if drop_from is None else self.cfg['table_z'] + drop_from
         pitch = self.grasp_plan(x, y, z, comfort=drop_from is None, steep=drop_from is None)   # as reaches()
         self.arm.transfer(polar(x, y, z, pitch))
+        # Still holding it? Dropped on the way, the gripper has closed further (2026-12-07: the
+        # AirPods case fell out on the way to the charger, and the run said done).
+        self.arm.wait(0.2)
+        if self.arm.joints['gripper'] > getattr(self, 'grip_limit', math.inf):
+            self.arm.open_gripper()
+            self.holding = False
+            self.arm.to_rest()
+            raise Missed(f'dropped the {self.item.name} on the way')
         self.arm.open_gripper()
         self.holding = False
         if drop_from is None:
@@ -667,11 +698,15 @@ class Fetch:
                 if s_pick == self.s:        # stance only says so if it can be picked from here
                     break
                 close = abs(s_pick - self.s) < self.cfg['tolerance']
-                if close and self.strain(*found[:2], self.item.grasp_z) is not None:
+                if close and self.strain(*found[:2], self.item.grasp_z) is not None \
+                        and math.hypot(*found[:2]) <= self.cfg['pick_reach']:
                     break           # a move this short would land about as far off again
                 self.move_to(s_pick, tolerance=0.02 if close else None,
                              good=lambda: self.stance(desk, found[2]) == self.s)
                 found = self.find_here(self.in_base(desk)) or self.find()
+            r = math.hypot(*found[:2])
+            if r > self.cfg['pick_reach']:
+                raise Abort(f'the {self.item.name} is {r * 100:.0f} cm out from here: too far to grasp well')
             try:
                 return self.pick_here(*found)
             except Missed:
@@ -693,7 +728,9 @@ class Fetch:
         set_z, best = self.item.grasp_z + 0.01, None
         # Something picked up lined up with the base (max_off) has to be set down far enough out
         # to be seen straight ahead.
-        min_x = self.see_from() + 0.01 if getattr(self.item, 'max_off', None) is not None else 0.0
+        # Not too close in either: from 13 cm out it took a tilted grasp, missed and nudged the
+        # case in further each time (2026-12-07).
+        min_x = max(self.see_from() + 0.01, 0.15) if getattr(self.item, 'max_off', None) is not None else 0.0
         for r in np.arange(self.see_from(), 0.30, 0.02):      # where it can be seen again
             for yaw in np.radians(np.arange(-80, 81, 10)):
                 x, y = r * math.cos(yaw), r * math.sin(yaw)
@@ -725,17 +762,36 @@ class Fetch:
                     - [self.cfg['drop_in'], 0.0]
                 self.goal = (tuple(place), z)
                 goal = self.in_base(place)
-            if self.done_here():
-                self.put_here(*goal, drop_from=drop_from)
-                self.arm.to_rest()
-                self.log('done')
-                return
-            drop, turn = self.next_drop()
-            self.put_here(*self.in_base(drop))
+            try:
+                if self.done_here():
+                    self.put_here(*goal, drop_from=drop_from)
+                    if self.onto and not self.landed(goal):
+                        continue
+                    self.arm.to_rest()
+                    self.log('done')
+                    return
+                drop, turn = self.next_drop()
+                self.put_here(*self.in_base(drop))
+            except Missed as e:
+                self.log(f'{e}; looking for it')
+                self.pick(self.find())
+                continue
             # Go straight to where it will be picked up from, and look for it only there.
             self.move_to(self.stance(drop, turn), good=lambda: self.stance(drop, turn) == self.s)
             self.pick(self.find_here(self.in_base(drop)) or self.find())
         raise Abort(f'still out of reach after {self.cfg["max_hops"]} set-downs')
+
+    def landed(self, goal):
+        """Look at where the object was let go: True if it is on the goal (base xy). If it isn't,
+        it is picked up again from wherever it is."""
+        found = self.find_here(goal)
+        off = None if found is None else math.dist(found[:2], goal)
+        if off is not None and off < self.cfg['landed_tol']:
+            self.log(f'on the {self.onto}, {off * 100:.1f} cm from its middle')
+            return True
+        self.log(f'not on the {self.onto}' + ('' if off is None else f': {off * 100:.0f} cm off'))
+        self.pick(found or self.find())
+        return False
 
     # --- the task ---------------------------------------------------------
     def run(self, place=None, into=None, onto=None):
@@ -744,6 +800,7 @@ class Fetch:
         drop_from = self.cfg['drop_from'] if into else None
         # A run that stopped with the object in the gripper left a note. Believe it unless the
         # gripper has been opened since.
+        self.onto = onto
         note = recall(self.item.name)
         self.holding = 'at' in note and note['at'] is None and self.arm.joints['gripper'] > 0.45
         self.locate()

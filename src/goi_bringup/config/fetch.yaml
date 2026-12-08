@@ -79,9 +79,12 @@ strain_weight: 0.2
 hop_cost: 0.3
 hop_gain: 0.15
 max_hops: 4
+landed_tol: 0.05     # let go on a flat thing (charger): it is there if seen within this of its middle
 # Carrying: the object is never set down within this of the place point (it could land on the
 # bowl's rim).
 drop_reach: 0.26      # m: no final drop from farther out than this
+pick_reach: 0.24      # m: no grasp from farther out (strain only ranks; at 28 cm the AirPods case slipped out)
+container_conf: 0.15  # detector score a container needs: the phone scores 0.17-0.78, things it is not 0.04-0.08
 drop_clear: 0.18      # (from the place point, 3 cm short of a bowl's middle: 0.10 set a pen at the rim)
 see_from: 0.17       # m from the base axis: anything closer is under the wrist camera's view
 drop_min_x: 0.12      # and only this far in front of the base axis: the rail is 7 cm either side
