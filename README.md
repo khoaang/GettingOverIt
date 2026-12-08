@@ -16,7 +16,8 @@ Objectives:
 - Transport objects beyond the arm's normal reachable workspace using intermediate placements
   and repeated repositioning.
 
-Demo: find a pen on the desk and drop it into a bowl anywhere along the rail.
+Demos: find a pen on the desk and drop it into a bowl anywhere along the rail; put an AirPods
+case on the wireless charger (a phone stands in for it for now).
 
 ## Code structure
 
@@ -27,7 +28,7 @@ wrist, NumPy for numerical computations.
 |---|---|
 | `arm_driver` | `driver_node` (publishes `/joint_states`, `/rail_distance`, subscribes to `/joint_command`), `kinematics`, `reachability`, `arm` (motion helpers) |
 | `goi_perception` | `wrist_cam` (wrist camera photos, pixel to desk), `rail` (frames) |
-| `goi_control` | `fetch` (the task), `planning` (push strokes), `objects` (grasping), `memory`, `record` |
+| `goi_control` | `fetch` (the task), `charge` (AirPods case to the charger), `planning` (push strokes), `objects` (grasping), `memory`, `record` |
 | `goi_bringup` | `config/` (driver, fetch, rail), `launch/robot.launch.py` |
 | `host/` | `detector_server.py`: YOLO-World, HTTP on port 8091 |
 | `firmware/` | ESP32 firmware for the LeArm board (see `firmware/README.md`) |
@@ -60,7 +61,10 @@ Before first use: set the serial port in `config/driver.yaml` and measure the ra
 ros2 launch goi_bringup robot.launch.py
 host/.venv/bin/python host/detector_server.py
 ros2 run goi_control fetch --pick pen --into bowl
+ros2 run goi_control charge         # = fetch --pick airpods --onto charger
 ```
+
+The K210's screen shows a live view while a run is going.
 
 Opening the serial port resets the board and the arm moves to its home pose. Each run is
 recorded in `~/goi_runs/`.

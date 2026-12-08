@@ -24,7 +24,9 @@ We read it after every set of push strokes.
 The wrist camera takes a photo and YOLO-World finds the pen or the bowl by name. We project each
 pixel onto the desk using the camera model and the arm's forward kinematics (Labs 3 and 6), so we
 can locate objects in the base frame from wherever the arm is. For the pen we also fit a line to
-get its direction and width.
+get its direction and width. YOLO-World doesn't know an AirPods case, so we also look for white
+blobs whose footprint on the desk is the case's size; then the arm looks straight down on it and
+takes its centre and long side from the outline. The charger (for now a phone) is found by name.
 
 ## Push stroke
 
@@ -42,7 +44,10 @@ get its direction and width.
 - Transport: if the bowl is out of reach, we set the pen down part of the way, move the base, and
   pick the pen up again. Each spot and rail position is scored by base travel, manipulability,
   and how much is left to do from there.
-- Grasp: the base lines up roughly with the pen and the wrist rolls the rest.
+- Grasp: the base lines up roughly with the pen and the wrist rolls the rest. The AirPods case is
+  grasped with the base lined up so it is nearly straight ahead: the arm then reaches it 65-80 deg
+  down and the wrist can roll the fingers square across its narrow side. From the side, at 45 deg,
+  the grasp missed. It is let go 1 cm above the charger rather than pressed onto it.
 
 ## Motion
 
