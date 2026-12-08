@@ -512,11 +512,18 @@ class Fetch:
     def stance(self, desk, turn):
         """Rail position to grasp the object from, the cheapest by base travel, the strain of the
         grasp, and what is left to do from there (to_go). Lined up well enough for the wrist to do
-        the rest, or failing that the best lined up."""
-        best, here, w = None, None, self.cfg['strain_weight']
+        the rest, or failing that the best lined up. Something with a max_off is grasped from
+        where it is about straight ahead, if there is anywhere like that."""
         max_off = getattr(self.item, 'max_off', None)
-        if max_off is not None and not any(abs(self.in_base(desk, s)[1]) <= max_off for s in self.rail_steps()):
-            max_off = None          # the rail doesn't go that far: the best it can do will have to do
+        if max_off is not None:
+            try:
+                return self._stance(desk, turn, max_off)
+            except Abort:
+                pass        # nowhere lined up will do: the best it can do will have to do
+        return self._stance(desk, turn, None)
+
+    def _stance(self, desk, turn, max_off):
+        best, here, w = None, None, self.cfg['strain_weight']
         for s in sorted({*self.rail_steps(), self.s}):
             x, y = self.in_base(desk, s)
             pick = self.strain(x, y, self.item.grasp_z)
@@ -626,19 +633,22 @@ class Fetch:
         place = self.goal[0]
         w, rails = self.cfg['strain_weight'], np.arange(self.rail.s_min, self.rail.s_max + 1e-9, 0.01)
         set_z, best = self.item.grasp_z + 0.01, None
+        # Something picked up lined up with the base (max_off) has to be set down far enough out
+        # to be seen straight ahead.
+        min_x = self.cfg['see_from'] + 0.01 if getattr(self.item, 'max_off', None) is not None else 0.0
         for r in np.arange(self.cfg['see_from'], 0.30, 0.02):      # where it can be seen again
             for yaw in np.radians(np.arange(-80, 81, 10)):
                 x, y = r * math.cos(yaw), r * math.sin(yaw)
                 desk = self.in_desk((x, y))
                 if x < self.cfg['drop_min_x'] or math.dist(desk, place) < self.cfg['drop_clear'] \
-                        or not self.reaches(x, y, set_z):
+                        or not self.reaches(x, y, set_z) or x < min_x:
                     continue
                 put = self.strain(x, y, set_z, comfort=True)
                 for s in rails:
                     bx, by = self.in_base(desk, s)
                     pick = self.strain(bx, by, self.item.grasp_z)
                     if pick is None or math.hypot(bx, by) < self.cfg['see_from'] \
-                            or self.askew(bx, by, yaw) > self.item.max_skew:
+                            or self.askew(bx, by, yaw) > self.item.max_skew or (min_x and abs(by) > self.item.max_off):
                         continue
                     cost = abs(s - self.s) + w * (put + pick) + self.to_go(s)
                     if best is None or cost < best[0]:
