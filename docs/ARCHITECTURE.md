@@ -53,14 +53,13 @@ takes its centre and long side from the outline. The charger (for now a phone) i
 
 The ball is found by name and picked like the AirPods case: base lined up, placed by a look from
 straight above. A person is found by name from a level camera, and the base turns to the middle of
-them. The throw is one trajectory the board plays: the arm lifts the ball from low to high while
-the base twists, every joint at about the servos' top speed (5 rad/s, so they keep up with the
-command), and the gripper opens in the second half of the swing, where the ball carries furthest.
-Most of the speed comes from the twist, which sends the ball off to the side of where the arm
-points: so the base points away from the person, as far as its 90 deg limit allows. For someone
-well to one side it lets go at 1.9 m/s, 43 deg up (about 0.5 m before drag); for someone straight
-ahead, 1.2 m/s. Swings were searched over start and end poses that keep the arm off the desk and
-clear of the fence behind the base.
+them. The throw is one trajectory the board plays, the arm swinging in its plane with every joint
+flat out. Overhand, the elbow and the cocked-back wrist whip forward and the gripper opens early,
+while the fingertips are still heading up (about 17 deg); underhand, the arm scoops up and forward
+and opens halfway, about 57 deg up. The wrist rolls so the fingers close square to the throw, and
+the gripper is told to open about 120 ms after the command passes the release point: the servos
+trail it. Swings were searched over start and end poses that keep the arm off the desk and clear
+of the fence behind the base. (Twisting the base adds speed, but sends the ball off sideways.)
 
 ## Motion
 

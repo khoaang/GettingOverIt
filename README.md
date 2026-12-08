@@ -66,8 +66,8 @@ ros2 run goi_control throw          # find the ping-pong ball, pick it up, throw
 ```
 
 `throw` swings fast: whoever it throws at stands out of the arm's reach, about 50 cm in front of
-the base. It throws furthest at someone off to one side, about 0.5 m, sidearm; at someone straight
-ahead, about 0.25 m. `throw --plan` prints the throw without moving;
+the base. It throws overhand, flat and fast; `throw --under` lobs it underhand. `--pick cube`
+throws the foam cube. `throw --plan` prints the throw without moving;
 `throw --release 20` lets go 20 ms later (negative: earlier).
 
 The K210's screen shows a live view while a run is going.

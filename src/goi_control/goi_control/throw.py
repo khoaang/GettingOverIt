@@ -3,20 +3,18 @@ wrist camera and throw the ball at them. The driver and host/detector_server.py 
 
     ros2 run goi_control throw             # find the ball, pick it up, throw it
     ros2 run goi_control throw --pick cube # throw the foam cube instead
+    ros2 run goi_control throw --under     # underhand (default: overhand)
     ros2 run goi_control throw --hand      # hand it the ball when the gripper opens instead
     ros2 run goi_control throw --release 20   # let go 20 ms later than planned (-20: earlier)
     ros2 run goi_control throw --plan      # just print the throws: speeds, release angle, reach
 
 The person has to stand out of the arm's reach (a metre off is plenty): the throw is a fast swing.
-A throw is one trajectory played on the board: the arm lifts the ball from low to high while the
-base twists, every joint at about the servos' top speed, and the gripper opens late in the swing,
-where the ball would carry furthest.
-
-The twist is where the speed is. Lifting alone, forward, it lets go at 1.2-1.6 m/s; the twist adds
-the speed of the fingertips going round, sideways. So the ball leaves off to the side of where the
-arm points, and the more off to the side, the faster: for a person well to one side, 1.9 m/s at
-43 deg up (about 0.5 m before drag), the ball leaving square to the arm; for a person ahead, less.
-The base turns 90 deg each way at most, so each throw is picked for where the person is.
+A throw is one trajectory played on the board, the base pointing at the person, the arm swinging
+in its plane flat out (faster than the servos turn), the gripper opening where the ball would carry
+furthest. Overhand (the default): from leaning forward with the elbow up and the wrist cocked back,
+the elbow and wrist whip forward; it lets go early, while the fingertips still head up: about
+2.4 m/s, 17 deg up, 36 cm over the desk. Underhand (--under): from upright with the wrist hanging,
+it scoops up and forward and lets go halfway, about 1.8 m/s, 57 deg up: a lob.
 """
 import argparse
 import json
@@ -36,17 +34,18 @@ from goi_control.fetch import Fetch, k210_port
 from goi_control.record import Record
 
 D = math.radians
-# (wind-up, follow-through, base twist in rad): searched over start and end poses that keep the
-# arm 6 cm off the desk and clear of the fence, for the furthest throw 40-65 deg up, let go at
-# least 15 cm up in the second half of the swing; fastest first. The last is how far off the
-# arm's heading the ball may leave: the further, the faster, but the base has to point further
-# away from the person.
-SWINGS = [
-    ('sidearm', dict(shoulder=0.3, elbow=-1.2, wrist_pitch=-0.9), dict(shoulder=0.6, elbow=-0.3, wrist_pitch=0.3), 1.2, D(95)),
-    ('three-quarter', dict(shoulder=-0.3, elbow=-1.5, wrist_pitch=-1.5), dict(shoulder=0.3, elbow=-0.3, wrist_pitch=-0.3), 0.9, D(70)),
-    ('half', dict(shoulder=0.0, elbow=-1.2, wrist_pitch=-1.5), dict(shoulder=0.6, elbow=-0.3, wrist_pitch=-0.3), 0.6, D(50)),
-    ('straight', dict(shoulder=0.0, elbow=-1.5, wrist_pitch=-1.5), dict(shoulder=0.6, elbow=-0.3, wrist_pitch=-0.3), 0.0, D(10)),
-]
+# name: (wind-up, follow-through, release in this fraction of the swing at the earliest, lowest
+# and highest angle up to let go at). Searched over start and end poses that keep the arm 6 cm off
+# the desk and clear of the fence, for the furthest throw. The base points at the person.
+SWINGS = {
+    # leaning forward, elbow up and the wrist cocked right back; elbow and wrist whip forward. The
+    # fingertips head up only early on: it lets go a fifth of the way in, 36 cm up, 17 deg up.
+    'overhand': (dict(shoulder=0.9, elbow=0.6, wrist_pitch=1.5), dict(shoulder=0.9, elbow=-0.9, wrist_pitch=0.0),
+                 0.0, D(10), D(45)),
+    # upright, forearm out, wrist hanging; scoops up and forward, letting go 15-20 cm up, ~57 deg up
+    'underhand': (dict(shoulder=0.0, elbow=-1.5, wrist_pitch=-1.5), dict(shoulder=0.6, elbow=-0.3, wrist_pitch=-0.3),
+                  0.5, D(35), D(70)),
+}
 # rad/s for the busiest joint. Faster than the servos turn (about 6-6.5 rad/s), so they run flat
 # out the whole swing: 5, which they keep up with, threw too softly (2026-12-07). The speeds this
 # plans with are commanded ones; the ball leaves at what the servos manage, about 2.4 m/s sidearm.
@@ -103,48 +102,38 @@ def _roll(base, j, v):
     return (roll + math.pi / 2) % math.pi - math.pi / 2       # the fingers are symmetric
 
 
-def _swing(name, wind_up, follow, twist, most_off, aim, turn, table_z):
-    """The swing turning the base `turn` (+1: anticlockwise, -1) so the ball leaves toward `aim`,
-    or None if the base or the arm would go out of bounds."""
-    span = max(max(abs(follow[j] - wind_up[j]) for j in wind_up), twist)
+def _swing(name, aim, table_z):
+    """The swing `name` with the base at `aim`, or None if the arm would go behind the fence."""
+    wind_up, follow, first, lo, hi = SWINGS[name]
+    span = max(abs(follow[j] - wind_up[j]) for j in wind_up)
     n = max(4, round(span / RATE / (STEP_MS / 1000)))
     pts = [{j: wind_up[j] + (follow[j] - wind_up[j]) * i / n for j in wind_up} for i in range(n + 1)]
-    rel = [turn * twist * (i / n - 0.5) for i in range(n + 1)]
+    for j in pts:
+        if min(p[0] for p in k.chain_points(aim, j['shoulder'], j['elbow'], j['wrist_pitch']).values()) < MIN_X + 0.005:
+            return None
     best = None
-    for i in range(math.ceil(n / 2), n):
-        p0, p1 = _tip3(rel[i - 1], pts[i - 1]), _tip3(rel[i + 1], pts[i + 1])
+    for i in range(max(2, math.ceil(first * n)), n):
+        p0, p1 = _tip3(aim, pts[i - 1]), _tip3(aim, pts[i + 1])
         v = [(p1[c] - p0[c]) / (2 * STEP_MS / 1000) for c in range(3)]
         vh = math.hypot(v[0], v[1])
         elev = math.atan2(v[2], vh)
-        height = _tip3(rel[i], pts[i])[2] - table_z
-        off = math.atan2(v[1], v[0]) - rel[i]
-        if not D(35) < elev < D(70) or abs(off) > most_off:
+        if not lo < elev < hi:
             continue
-        t = Throw(name, None, i, math.hypot(vh, v[2]), elev, height)
-        t.roll = _roll(rel[i], pts[i], v)
-        if best is None or t.reach > best[0].reach:
-            best = (t, off)     # where the ball goes, from the base's heading
-    if best is None:
-        return None
-    t, off = best
-    bases = [aim - off - rel[t.release] + r for r in rel]
-    if any(abs(b) > BASE_LIMIT for b in bases):
-        return None
-    for b, j in zip(bases, pts):
-        if min(p[0] for p in k.chain_points(b, j['shoulder'], j['elbow'], j['wrist_pitch']).values()) < MIN_X + 0.005:
-            return None
-    t.points = [(STEP_MS * m, b, j) for m, (b, j) in enumerate(zip(bases, pts))]
-    return t
+        t = Throw(name, None, i, math.hypot(vh, v[2]), elev, _tip3(aim, pts[i])[2] - table_z)
+        t.roll = _roll(aim, pts[i], v)
+        if best is None or t.reach > best.reach:
+            best = t
+    if best is not None:
+        best.points = [(STEP_MS * m, aim, j) for m, j in enumerate(pts)]
+    return best
 
 
-def plan(aim, table_z, shift_ms=0):
-    """The furthest throw at a person at base yaw `aim`, the gripper opening LAG_MS (+ shift_ms)
-    after the command passes the release point, the follow-through held after. Abort if none fits."""
-    throws = [t for swing in SWINGS for turn in (1, -1)
-              for t in [_swing(*swing, aim, turn, table_z)] if t is not None]
-    if not throws:
-        raise Abort(f'no throw fits a person at {math.degrees(aim):.0f} deg')
-    t = max(throws, key=lambda t: t.reach)
+def plan(aim, table_z, name='overhand', shift_ms=0):
+    """The throw `name` at a person at base yaw `aim`, the gripper opening LAG_MS (+ shift_ms)
+    after the command passes the release point, the follow-through held after. Abort if it won't do."""
+    t = _swing(name, aim, table_z)
+    if t is None:
+        raise Abort(f'no {name} throw fits a person at {math.degrees(aim):.0f} deg')
     t.points += [(t.points[-1][0] + STEP_MS * (m + 1), *t.points[-1][1:]) for m in range(HOLD_MS // STEP_MS)]
     t.release = min(len(t.points) - 1, max(1, t.release + round((LAG_MS + shift_ms) / STEP_MS)))
     return t
@@ -230,8 +219,8 @@ class Thrower:
         self.arm.close_gripper(position=self.hold)
         self.log(f'holding the ball: gripper stopped at {stop:.2f} rad')
 
-    def throw(self, aim, shift_ms=0):
-        t = plan(aim, self.cfg['table_z'], shift_ms)
+    def throw(self, aim, name='overhand', shift_ms=0):
+        t = plan(aim, self.cfg['table_z'], name, shift_ms)
         self.log(f'throwing {t.name}, letting go {t.points[t.release][0]} ms in: {t.speed:.1f} m/s, '
                  f'{math.degrees(t.elev):.0f} deg up, about {t.reach:.1f} m without drag, wrist rolled '
                  f'{math.degrees(t.roll):.0f} deg')
@@ -252,15 +241,16 @@ def main():
     ap = argparse.ArgumentParser(description='Throw a ping-pong ball at a person.')
     ap.add_argument('--plan', action='store_true', help='only print the throw')
     ap.add_argument('--pick', default='ball', help='what to find and throw: ball (default), cube, ...')
+    ap.add_argument('--under', action='store_true', help='throw underhand (default: overhand)')
     ap.add_argument('--hand', action='store_true', help='take the ball from a hand instead of finding it')
     ap.add_argument('--release', type=int, default=0, metavar='MS',
                     help='let go this many ms later (earlier if negative) than planned')
     a, ros_args = ap.parse_known_args()
     if a.plan:
         table_z = config.load('fetch.yaml')['table_z']
-        for aim in (0, 20, 40, 60, 80, -40):
-            t = plan(D(aim), table_z, a.release)
-            print(f'person at {aim:3d} deg: {t.name}, base {math.degrees(t.points[0][1]):.0f} -> '
+        for name, aim in [(n, aim) for n in SWINGS for aim in (0, 45, -45)]:
+            t = plan(D(aim), table_z, name, a.release)
+            print(f'{name}, person at {aim:3d} deg: base {math.degrees(t.points[0][1]):.0f} -> '
                   f'{math.degrees(t.points[-1][1]):.0f} deg, open at {t.points[t.release][0]} ms, {t.speed:.1f} m/s, '
                   f'{math.degrees(t.elev):.0f} deg up, {t.height * 100:.0f} cm up, about {t.reach:.2f} m without drag, '
                   f'roll {math.degrees(t.roll):.0f} deg')
@@ -275,7 +265,7 @@ def main():
             f = Fetch(node, a.pick)
             t = Thrower(node, f)
             t.pick(f)
-        t.throw(t.find_person(), a.release)
+        t.throw(t.find_person(), 'underhand' if a.under else 'overhand', a.release)
     except Abort as e:
         node.get_logger().error(str(e))
     finally:
