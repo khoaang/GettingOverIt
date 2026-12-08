@@ -35,14 +35,15 @@ names:
 drop_from: 0.14       # fingertip height above the desk when letting go over a container, m
 drop_in: 0.03         # let go this far short of the container's middle, toward the rail, m
 
-# Continuous push gait, ms per phase. Measured: 12 cm strokes at this 1.0 s cycle gave 7 cm/s;
-# a 0.8 s cycle lost a quarter of the traction.
+# Continuous push gait, ms per phase. Measured: 12 cm strokes at a 1.0 s cycle gave 7 cm/s; a
+# 0.8 s cycle with a shorter push lost a quarter of the traction. So the push keeps its time and
+# only setting down, lifting and swinging back are quicker (faster asked for, 2026-12-07).
 gait:
-  plant: 130
+  plant: 100
   push: 380
-  lift: 120
-  back: 280
-  max_speed: 1.2      # rad/s; a leg takes at least as long as its busiest joint needs at this
+  lift: 90
+  back: 200
+  max_speed: 1.6      # rad/s; a leg takes at least as long as its busiest joint needs at this
 return_arc: 0.02      # m; the pad arcs this much higher on its way back, so it doesn't drag the base
 # The pad pushes on the desk in the rail's open middle (10 cm wide, walls 3 cm tall), beside the
 # carriage.

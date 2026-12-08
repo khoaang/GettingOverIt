@@ -16,4 +16,4 @@ rail:
   # nearest along the rail, so keep the left end clear; close to a small end stop it can miss it.
   sonar_end: 0.772
   s_min: 0.14             # usable travel, m. The right end stop is at s = 0.135; s_max keeps the
-  s_max: 0.66             # base a few cm clear of the left one
+  s_max: 0.69             # base 3-4 cm clear of the left one (it reads s = 0.726 against it)
