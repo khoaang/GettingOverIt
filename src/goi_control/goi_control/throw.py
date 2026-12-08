@@ -52,8 +52,8 @@ STEP_MS = 20
 # The gripper is told to open this long after the command passes the release point: ~30 ms to
 # send the swing, and the servos trail a command they can keep up with by a tick or two. Told
 # to go faster than they can (8.6 rad/s), they had trailed by over 100 ms; at 5 rad/s, +80 was
-# still early (2026-12-07).
-LAG_MS = 160
+# still early and +160 a little late (2026-12-07).
+LAG_MS = 120
 HOLD_MS = 300           # the follow-through is held this long (the gripper may open in it)
 BASE_LIMIT = D(88)
 LOOK = (0.10, 0.32, 0.0)    # fingertip (r, z, pitch): the camera level, 36 cm up, sees people across the desk
