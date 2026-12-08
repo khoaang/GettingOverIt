@@ -11,15 +11,15 @@ wrist camera and throw the ball at them. The driver and host/detector_server.py 
 The person has to stand out of the arm's reach (a metre off is plenty): the throw is a fast swing.
 A throw is one trajectory played on the board, the base pointing at the person, the arm swinging
 in its plane flat out (faster than the servos turn), the gripper opening where the ball would carry
-furthest. Overhand (the default): from leaning forward with the elbow up and the wrist cocked back,
-the elbow and wrist whip forward; it lets go early, while the fingertips still head up: about
-2.4 m/s, 17 deg up, 36 cm over the desk. Underhand (--under): from upright with the wrist hanging,
-it scoops up and forward and lets go halfway, about 1.8 m/s, 57 deg up: a lob.
+furthest. Overhand (the default): from leaning back, the forearm folded back and the wrist cocked,
+shoulder, elbow and wrist whip forward together; it lets go early, while the fingertips still head
+up, about 23 deg up and 40 cm over the desk. It needs the driver's fence (min_x) 20 cm behind the
+base. Underhand (--under): from upright with the wrist hanging, it scoops up and forward and lets
+go halfway, about 57 deg up: a lob.
 """
 import argparse
 import json
 import math
-import time
 import urllib.request
 
 import cv2
@@ -50,7 +50,7 @@ SWINGS = {
 }
 # rad/s for the busiest joint. Faster than the servos turn (about 6-6.5 rad/s), so they run flat
 # out the whole swing: 5, which they keep up with, threw too softly (2026-12-07). The speeds this
-# plans with are commanded ones; the ball leaves at what the servos manage, about 2.4 m/s sidearm.
+# plans with are commanded ones; the ball leaves at what the servos manage.
 RATE = 8.0
 STEP_MS = 20
 # The gripper is told to open this long after the command passes the release point: ~30 ms to
@@ -60,16 +60,9 @@ STEP_MS = 20
 # release point sooner but trail the command by more; +120 overhand let go a bit late.
 LAG_MS = 100
 HOLD_MS = 300           # the follow-through is held this long (the gripper may open in it)
-BASE_LIMIT = D(88)
 LOOK = (0.10, 0.32, 0.0)    # fingertip (r, z, pitch): the camera level, 36 cm up, sees people across the desk
 YAWS = [D(a) for a in (0, 30, -30, 60, -60)]
 MIN_X = -0.20           # the driver's fence
-
-
-def tip(j):
-    """Fingertip (r, z) in the arm's plane for joints {shoulder, elbow, wrist_pitch}."""
-    x, _, z, _ = k.fk(0.0, j['shoulder'], j['elbow'], j['wrist_pitch'])
-    return x, z
 
 
 def _tip3(base, j):
@@ -240,7 +233,7 @@ class Thrower:
 
 
 def main():
-    ap = argparse.ArgumentParser(description='Throw a ping-pong ball at a person.')
+    ap = argparse.ArgumentParser(description='Pick up a ping-pong ball (or --pick something) and throw it at a person.')
     ap.add_argument('--plan', action='store_true', help='only print the throw')
     ap.add_argument('--pick', default='ball', help='what to find and throw: ball (default), cube, ...')
     ap.add_argument('--under', action='store_true', help='throw underhand (default: overhand)')

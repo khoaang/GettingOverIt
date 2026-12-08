@@ -2,7 +2,7 @@ arm_driver:
   ros__parameters:
     # By physical USB port: the K210 has the same CH340 id, so by-id points at whichever was
     # plugged in last. Change this if the arm moves to another laptop port.
-    port: /dev/serial/by-path/pci-0000:00:14.0-usb-0:1:1.0-port0
+    port: /dev/serial/by-path/pci-0000:00:14.0-usb-0:5:1.0-port0
     baudrate: 115200
     publish_rate: 20.0
     boot_wait: 3.5

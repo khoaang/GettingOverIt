@@ -65,10 +65,11 @@ ros2 run goi_control charge         # = fetch --pick airpods --onto charger
 ros2 run goi_control throw          # find the ping-pong ball, pick it up, throw it at a person
 ```
 
-`throw` swings fast: whoever it throws at stands out of the arm's reach, about 50 cm in front of
-the base. It throws overhand, flat and fast; `throw --under` lobs it underhand. `--pick cube`
-throws the foam cube. `throw --plan` prints the throw without moving;
-`throw --release 20` lets go 20 ms later (negative: earlier).
+`throw` swings fast: whoever it throws at stands out of the arm's reach, a metre or so off. It
+throws overhand, winding up by leaning back, so keep 20 cm behind the base clear (the driver's
+`min_x` fence is set to that); `throw --under` lobs it underhand. `--pick cube` throws the foam
+cube. `throw --plan` prints the throw without moving; `throw --release 20` lets go 20 ms later
+(negative: earlier).
 
 The K210's screen shows a live view while a run is going.
 
