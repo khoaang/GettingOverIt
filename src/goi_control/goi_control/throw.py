@@ -47,12 +47,16 @@ SWINGS = [
     ('half', dict(shoulder=0.0, elbow=-1.2, wrist_pitch=-1.5), dict(shoulder=0.6, elbow=-0.3, wrist_pitch=-0.3), 0.6, D(50)),
     ('straight', dict(shoulder=0.0, elbow=-1.5, wrist_pitch=-1.5), dict(shoulder=0.6, elbow=-0.3, wrist_pitch=-0.3), 0.0, D(10)),
 ]
-RATE = 5.0              # rad/s for the busiest joint: about what the servos do loaded, so they keep up
+# rad/s for the busiest joint. Faster than the servos turn (about 6-6.5 rad/s), so they run flat
+# out the whole swing: 5, which they keep up with, threw too softly (2026-12-07). The speeds this
+# plans with are commanded ones; the ball leaves at what the servos manage, about 2.4 m/s sidearm.
+RATE = 8.0
 STEP_MS = 20
 # The gripper is told to open this long after the command passes the release point: ~30 ms to
 # send the swing, and the servos trail a command they can keep up with by a tick or two. Told
 # to go faster than they can (8.6 rad/s), they had trailed by over 100 ms; at 5 rad/s, +80 was
-# still early and +160 a little late (2026-12-07).
+# still early and +160 a little late, +120 about right (2026-12-07). Flat out they reach the
+# release point sooner but trail the command by more; reckoned to come out the same.
 LAG_MS = 120
 HOLD_MS = 300           # the follow-through is held this long (the gripper may open in it)
 BASE_LIMIT = D(88)
