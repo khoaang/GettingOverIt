@@ -44,7 +44,7 @@ def channel_stroke(s, delta, c):
     base axis, side +1 (left) or -1 (right). None if there is nowhere to push from.
 
     The pad works `near` to `far` from the base, where the floor is open (`lo` to `hi`). A stroke
-    must stay clear of the crossbar or lie wholly on top of it: on its edge the pad slips. Longest
+    lies clear of the crossbar or on top of it; with cross_edges it may also cross an edge. Longest
     stroke first, a push away from the base counting 3 cm longer than a pull toward it (pulls
     slipped), then the right side (the sonar looks along the left), then off the bar. The pad moves the opposite way
     to the base, so on the left it pulls toward the base to go left."""
@@ -79,7 +79,10 @@ def floor_under(s, side, d0, d1, c, margin=0.0):
         return False
     if y0 >= bar_lo + m and y1 <= bar_hi - m:
         return True
-    return None
+    # Across an edge the pad is planted at the bar's height; pressed in deep, it still reaches the
+    # desk off the bar. Long strokes over an edge worked, and the short ones that kept off the
+    # edges stalled the base around the bar (2026-12-07).
+    return True if c.get('cross_edges') else None
 
 
 def pad_pitch(d, c):

@@ -39,11 +39,11 @@ drop_in: 0.03         # let go this far short of the container's middle, toward 
 # 0.8 s cycle with a shorter push lost a quarter of the traction. So the push keeps its time and
 # only setting down, lifting and swinging back are quicker (faster asked for, 2026-12-07).
 gait:
-  plant: 100
-  push: 380
-  lift: 90
-  back: 200
-  max_speed: 1.6      # rad/s; a leg takes at least as long as its busiest joint needs at this
+  plant: 90
+  push: 340
+  lift: 80
+  back: 180
+  max_speed: 1.8      # rad/s; a leg takes at least as long as its busiest joint needs at this
 return_arc: 0.02      # m; the pad arcs this much higher on its way back, so it doesn't drag the base
 # The pad pushes on the desk in the rail's open middle (10 cm wide, walls 3 cm tall), beside the
 # carriage.
@@ -61,8 +61,10 @@ channel:
                       # the sonar's reading with the base in the middle of the rail
   crossbar_w: 0.08
   crossbar_h: 0.009
-  press: 0.006        # m below the floor to press; 3 mm (the front gait's) slipped
-  press_pull: 0.012   # pulling toward the base, 6 mm slipped: the tilted pad rides up
+  cross_edges: true   # strokes may cross the bar's edge: kept clear, they were too short near it
+  press: 0.009        # m below the floor to press; 3 mm (the front gait's) slipped, 6 mm mostly held
+  press_pull: 0.016   # pulling toward the base, 6 mm slipped: the tilted pad rides up (12 stalled at times)
+  plant_lead: 0.01    # m the pad travels the stroke's way while coming down
   lift: 0.03          # m above the floor before going back: at 2 cm the tilted pad caught the crossbar
 # Base travel per metre of stroke to start from, then learned as it goes. Pushing in the channel
 # moved 0.7-0.98 of the stroke, pulling (the pad toward the base) about half.

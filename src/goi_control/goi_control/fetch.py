@@ -126,6 +126,9 @@ class Fetch:
         j = solve(r * math.cos(yaw), r * math.sin(yaw), z, pitch)
         if j is None:
             return None
+        # Square: everything seen is placed on the desk as if the wrist were (after a rolled grasp,
+        # the landing check looked with a turned camera and lost the case, 2026-12-07).
+        j['wrist_roll'] = 0.0
         if not self.holding and self.arm.joints['gripper'] > GRIPPER_OPEN + 0.2:
             j['gripper'] = GRIPPER_OPEN     # closed fingers cover the bottom of the picture
         self.arm.move(**j)
@@ -370,13 +373,16 @@ class Fetch:
                     raise Abort(f'gait leaves the workspace near y={q[1] * 100:.0f} cm (stroke too long?)')
                 yield j
 
-        def plan(lift):
+        def plan(lift, lead):
             """The stroke as two lists of (ms since the last point, joints): down and push, then up
             and back. The pad tilts and reaches as it goes, so a leg takes as long as its busiest
             joint needs to stay under max_speed. Points are evenly spaced in time: the board's
             spline assumes so, and uneven spacing jerked."""
             z_dn, z_up = ground - press, ground + lift
-            a_up, a_dn, b_dn, b_up = (xa, ya, z_up, pa), (xa, ya, z_dn, pa), (xb, yb, z_dn, pb), (xb, yb, z_up, pb)
+            # Come down already moving the way the stroke goes: straight down, digging in shoved
+            # the base the wrong way (pulls most, pressed deepest).
+            lead = math.copysign(lead, yb - ya)
+            a_up, a_dn, b_dn, b_up = (xa, ya - lead, z_up, pa), (xa, ya, z_dn, pa), (xb, yb, z_dn, pb), (xb, yb, z_up, pb)
             legs = [(0, a_up, a_dn, ms['plant'], 0), (0, a_dn, b_dn, ms['push'], 0),
                     (1, b_dn, b_up, ms['lift'], 0), (1, b_up, a_up, ms['back'], arc)]
             halves = [[], []]
@@ -385,17 +391,18 @@ class Fetch:
                 fastest = max(max(abs(b[n] - a[n]) for n in k.IK_JOINTS) for a, b in zip(fine, fine[1:])) * 20
                 steps = max(1, math.ceil(max(leg_ms, 1000 * fastest / ms['max_speed']) / GAIT_DT))
                 halves[half] += [(GAIT_DT, j) for j in list(leg_points(p, q, rise, steps))[1:]]
-            return halves, z_up
+            return halves, z_up, a_up
 
         # As high as it can lift: at 2 cm the tilted pad caught the crossbar on its way back, but
         # out at the far end, or planted on the crossbar, 3 cm can be out of reach.
-        lifts = [c['lift'], 0.025, 0.02]
-        for lift in lifts:
+        # The lead too, where it fits: pulling from far out, it would start out of reach.
+        tries = [(lift, lead) for lead in (c['plant_lead'], c['plant_lead'] / 2, 0.0) for lift in (c['lift'], 0.025, 0.02)]
+        for lift, lead in tries:
             try:
-                halves, z_up = plan(lift)
+                halves, z_up, start = plan(lift, lead)
                 break
             except Abort:
-                if lift == lifts[-1]:
+                if (lift, lead) == tries[-1]:
                     raise
         # Each half stroke is its own trajectory, so it fits in one packet: a trajectory sent as
         # several packets overflowed the board's 256-byte serial buffer and never started.
@@ -407,9 +414,9 @@ class Fetch:
         # speed it lagged and the pad came down on the rail) and go straight down. Out at the far
         # end the stroke's pitch can't be reached up there, so going down may turn the wrist a
         # long way: it is timed by that.
-        self.arm.move(gripper=PAD_GRIPPER, **solve(xa, ya, CARRY_Z, pa))
+        self.arm.move(gripper=PAD_GRIPPER, **solve(start[0], start[1], CARRY_Z, pa))
         self.arm.wait(0.2)
-        self.arm.go(polar(xa, ya, z_up, pa))
+        self.arm.go(polar(*start))
         cycle = halves[0] + halves[1]
         peak = max(max(abs(b[1][n] - a[1][n]) for n in k.IK_JOINTS) / (b[0] / 1000) for a, b in zip(cycle, cycle[1:]))
         for _ in range(n):
