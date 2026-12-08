@@ -66,6 +66,15 @@ STROKE_MIN = 0.05       # m; shorter strokes hardly move the carriage
 GAIT_DT = 150           # ms between the points of a stroke (a stroke must fit in MAX_POINTS)
 
 
+def approach(x, y, z, pitch):
+    """Where to come in from to grasp at (x, y, z): BACKOFF back along the gripper, or, when it is
+    tilted back toward the base, straight above and pointing straight down: tilted back, the arm
+    only reaches within 2 cm of the desk, so it tilts on the way down."""
+    if pitch < -math.pi / 2:
+        return polar(x, y, z + BACKOFF, -math.pi / 2)
+    return polar(x, y, z, pitch, BACKOFF)
+
+
 def k210_port(port):
     """The K210's serial port. 'auto': the only USB serial port that isn't the arm's."""
     if port != 'auto':
@@ -468,9 +477,10 @@ class Fetch:
         pitch = self.reachable(x, y, z, comfort=comfort) if steep else easiest(x, y, z)
         if pitch is None:
             raise Abort(f'({x * 100:.0f}, {y * 100:.0f}) cm from the base is out of reach')
-        r, yaw, zz, p = polar(x, y, z, pitch, BACKOFF)
+        r, yaw, zz, p = approach(x, y, z, pitch)
         # The approach and the lift may tilt the gripper a little (Arm.go), the grasp itself may not.
-        if solve(r * math.cos(yaw), r * math.sin(yaw), zz, p) is None or solve(x, y, z + LIFT, pitch) is None:
+        if solve(r * math.cos(yaw), r * math.sin(yaw), zz, p) is None \
+                or (pitch >= -math.pi / 2 and solve(x, y, z + LIFT, pitch) is None):
             raise Abort(f'no approach to ({x * 100:.0f}, {y * 100:.0f}) cm')
         return pitch
 
@@ -595,8 +605,8 @@ class Fetch:
         roll, rise = roll_for(skew(math.atan2(y, x), turn, self.item.period), pitch, self.item.max_tilt)
         z += rise
         self.arm.move(400, gripper=GRIPPER_OPEN, wrist_roll=roll)
-        self.arm.transfer(polar(x, y, z, pitch, BACKOFF))
-        self.arm.go(polar(x, y, z, pitch))
+        self.arm.transfer(approach(x, y, z, pitch))
+        self.arm.go(polar(x, y, z, pitch), exact_pitch=pitch < -math.pi / 2)
         command, held_below = grip_for(self.item.width, self.item.squeeze)
         self.arm.close_gripper(position=command)
         self.arm.wait(0.4)
@@ -612,10 +622,10 @@ class Fetch:
             why = 'closed on nothing' if contact > held_below + 0.1 else \
                 'caught it at a corner' if contact > held_below else 'stopped wide: caught it by its ends'
             self.arm.open_gripper()
-            self.arm.go(polar(x, y, z, pitch, BACKOFF))
+            self.arm.go(approach(x, y, z, pitch))
             self.arm.to_rest()
             raise Missed(f'gripper {why}')
-        self.arm.go(polar(x, y, z + LIFT, pitch))
+        self.arm.go(approach(x, y, z, pitch) if pitch < -math.pi / 2 else polar(x, y, z + LIFT, pitch))
         # Still held once off the desk? Slipping out, it closes further.
         self.arm.wait(0.3)
         after = self.arm.joints['gripper']

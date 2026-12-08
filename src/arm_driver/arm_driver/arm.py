@@ -46,10 +46,11 @@ class Abort(Exception):
 
 
 def solve(x, y, z, pitch):
-    """IK at the requested pitch, else the nearest pitch that works and keeps the arm in front."""
+    """IK at the requested pitch, else the nearest pitch that works and keeps the arm in front.
+    Past straight down (tilted back toward the base) only if that is what was asked for."""
     for dp in sorted(range(-180, 181), key=abs):
         p = pitch + D(dp)
-        if not -math.pi / 2 <= p <= math.pi / 2:
+        if not min(-math.pi / 2, pitch) <= p <= math.pi / 2:
             continue
         j = solve_exact(x, y, z, p)
         if j:
