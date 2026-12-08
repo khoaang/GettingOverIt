@@ -144,10 +144,37 @@ class Block:
         return float(centre[0]), float(centre[1]), (math.atan2(*(b - a)[::-1]) + self.turn) % math.pi
 
 
+class Ball:
+    """A ping-pong ball: found by name, or as a white thing about its size. It looks the same from
+    every side, so it is grasped from wherever the arm comes in, without rolling the wrist."""
+    name, period = 'ball', math.pi
+    labels = ['ping pong ball', 'ball']
+
+    def __init__(self, cfg):
+        self.width = self.length = self.height = 0.040
+        self.grasp_z, self.max_tilt = cfg['table_z'] + self.height / 2, 0.01
+        self.max_skew = math.pi         # any way round will do
+        # Gently: told 0.0 rad it stops on the ball well short of that. A good grip stops between
+        # grip_at +- grip_tol; an empty gripper at about -0.05.
+        self.squeeze = -0.07
+        self.grip_at, self.grip_tol = -0.4, 0.3
+
+    def see(self, fetch, img, q):
+        boxes = fetch.detect(img, self.labels)
+        at = fetch.on_table(boxes[0]['center'], q, self.height / 2) if boxes else None
+        if at is None:
+            at = Block.white_one(self, fetch, img, q)
+        if at is None:
+            return None
+        return float(at[0]), float(at[1]), math.atan2(at[1], at[0]) % math.pi
+
+
 def item_for(name, cfg):
-    """The cube, something listed under things in fetch.yaml, or else something pen-like."""
+    """The cube, the ball, something listed under things in fetch.yaml, or else something pen-like."""
     if name == 'cube':
         return Cube(cfg)
+    if name in ('ball', 'ping pong ball'):
+        return Ball(cfg)
     return Block(name, cfg) if name in cfg.get('things', {}) else Rod(name, cfg)
 
 

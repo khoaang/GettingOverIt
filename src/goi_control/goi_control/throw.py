@@ -1,7 +1,8 @@
-"""Throw: take a ping-pong ball from a hand, find a person with the wrist camera and throw the ball
-at them. The driver and host/detector_server.py have to be running.
+"""Throw: find a ping-pong ball on the desk and pick it up (as fetch does), find a person with the
+wrist camera and throw the ball at them. The driver and host/detector_server.py have to be running.
 
-    ros2 run goi_control throw             # hand it the ball when the gripper opens
+    ros2 run goi_control throw             # find the ball, pick it up, throw it
+    ros2 run goi_control throw --hand      # hand it the ball when the gripper opens instead
     ros2 run goi_control throw --plan      # just print the throw: speeds, release angle, reach
 
 The person has to stand out of the arm's reach (a metre off is plenty): the throw is a fast swing.
@@ -25,7 +26,7 @@ from goi_perception import config
 from goi_perception.wrist_cam import WristCam
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
-from goi_control.fetch import k210_port
+from goi_control.fetch import Fetch, k210_port
 from goi_control.record import Record
 
 D = math.radians
@@ -78,13 +79,25 @@ def reach(speed, heading, height):
 
 
 class Thrower:
-    def __init__(self, node):
+    def __init__(self, node, fetch=None):
+        """With a Fetch, its arm, camera and record are used (it has the port open)."""
+        self.cfg = config.load('fetch.yaml')
+        if fetch is not None:
+            self.record, self.log, self.arm, self.cam = fetch.record, fetch.log, fetch.arm, fetch.cam
+            return
         self.record = Record()
         self.log = lambda text: (node.get_logger().info(text), self.record.log(text))
-        self.cfg = config.load('fetch.yaml')
         self.arm = Arm(node, spin=True)
         self.arm.wait_for_joints()
         self.cam = WristCam(k210_port(self.cfg['port']))
+
+    def pick(self, fetch):
+        """Find the ball and pick it up, then hold it less tightly: it has to come away cleanly."""
+        fetch.locate()
+        fetch.pick(fetch.find())
+        self.hold = self.arm.joints['gripper'] + 0.06
+        self.arm.close_gripper(position=self.hold)
+        self.log(f'holding the ball: gripper at {self.arm.joints["gripper"]:.2f} rad')
 
     def detect(self, img, labels):
         url = '{}?classes={}&conf=0.2'.format(self.cfg['detector_url'], ','.join(labels).replace(' ', '%20'))
@@ -160,6 +173,7 @@ class Thrower:
 def main():
     ap = argparse.ArgumentParser(description='Throw a ping-pong ball at a person.')
     ap.add_argument('--plan', action='store_true', help='only print the throw')
+    ap.add_argument('--hand', action='store_true', help='take the ball from a hand instead of finding it')
     a, ros_args = ap.parse_known_args()
     if a.plan:
         for yaw in (0.0, D(30), D(60)):
@@ -172,8 +186,13 @@ def main():
     rclpy.init(args=ros_args)
     node = rclpy.create_node('throw')
     try:
-        t = Thrower(node)
-        t.load()
+        if a.hand:
+            t = Thrower(node)
+            t.load()
+        else:
+            f = Fetch(node, 'ball')
+            t = Thrower(node, f)
+            t.pick(f)
         t.throw(t.find_person())
     except Abort as e:
         node.get_logger().error(str(e))
