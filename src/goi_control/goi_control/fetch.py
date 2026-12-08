@@ -49,9 +49,12 @@ from goi_control.record import Record
 from goi_control.planning import burst, channel_stroke, floor_under, pad_pitch, rail_target_for
 
 D = math.radians
-# Camera poses as fingertip (r, z, pitch). NEAR sees the table 14-40 cm ahead, FAR from 27 cm out.
+# Camera poses as fingertip (r, z, pitch). NEAR sees the table 17-38 cm ahead, FAR from 27 cm out.
+# CLOSE, the last look, 14-28 cm: as close in as the arm can get the camera, for something pushed
+# up against the base (nothing closer than 13 cm can be grasped anyway).
 LOOK_NEAR = (0.12, 0.10, D(-60))
 LOOK_FAR = (0.14, 0.18, D(-45))
+LOOK_CLOSE = (0.12, 0.08, D(-75))
 # A search looks across the strip of desk the arm can reach from somewhere on the rail (REACH_X m
 # out from it), sweeping one way: from LOOK_FAR these centre 16-32 cm out. Wider views look along
 # the rail at things nothing can reach.
@@ -219,8 +222,8 @@ class Fetch:
         """The object in the base frame, (x, y, turn), looking from where the arm stands. None if
         not seen. Where it is expected gets two looks: the detector is hit and miss on a pen."""
         yaws = ([math.atan2(expected[1], expected[0])] * 2 if expected else []) + self.sweep()
-        for yaw in yaws:
-            seen = self.look(LOOK_NEAR, yaw)
+        for pose, yaw in [(LOOK_NEAR, yaw) for yaw in yaws] + [(LOOK_CLOSE, yaw) for yaw in self.sweep()[::-1]]:
+            seen = self.look(pose, yaw)
             found = self.item.see(self, *seen) if seen else None
             if found is None:
                 continue
