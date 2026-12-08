@@ -24,9 +24,10 @@ containers:
   bowl: {height: 0.06, moves: false}
   hand: {height: 0.03, moves: true}
   charger: {height: 0.008, moves: false}    # fetch --onto: let go just above it
-# Boxy things to pick up, by name: what to ask the detector for, and their size lying flat, m.
+# Boxy things to pick up, by name: what to ask the detector for, their size lying flat (m), and
+# how far to turn the grasp from the usual one (deg). At 0 the fingers close across the narrow side.
 things:
-  airpods: {labels: [airpods case, earbuds case], width: 0.045, length: 0.061, height: 0.021}
+  airpods: {labels: [airpods case, earbuds case], width: 0.045, length: 0.061, height: 0.021, turn: 0}
 # What to ask the detector for when a name isn't what the thing looks like: the wireless charger
 # is a phone lying face up for now.
 names:

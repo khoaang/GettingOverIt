@@ -79,6 +79,7 @@ class Block:
         thing = cfg['things'][name]
         self.name, self.labels = name, thing['labels']
         self.width, self.length, self.height = thing['width'], thing['length'], thing['height']
+        self.turn = math.radians(thing.get('turn', 0))
         self.grasp_z, self.max_tilt = cfg['table_z'] + self.height / 2, 0.01
         self.max_skew = math.radians(25)        # further round, it is wider than the open gripper
         self.squeeze = 0.2                      # hard and smooth
@@ -130,7 +131,7 @@ class Block:
         centre, a, b = (fetch.on_table((u + t * du, v + t * dv), q, self.height) for t in (0, -15, 15))
         if centre is None or a is None or b is None:
             return None
-        return float(centre[0]), float(centre[1]), math.atan2(*(b - a)[::-1]) % math.pi
+        return float(centre[0]), float(centre[1]), (math.atan2(*(b - a)[::-1]) + self.turn) % math.pi
 
 
 def item_for(name, cfg):
