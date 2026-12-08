@@ -28,7 +28,7 @@ wrist, NumPy for numerical computations.
 |---|---|
 | `arm_driver` | `driver_node` (publishes `/joint_states`, `/rail_distance`, subscribes to `/joint_command`), `kinematics`, `reachability`, `arm` (motion helpers) |
 | `goi_perception` | `wrist_cam` (wrist camera photos, pixel to desk), `rail` (frames) |
-| `goi_control` | `fetch` (the task), `charge` (AirPods case to the charger), `planning` (push strokes), `objects` (grasping), `memory`, `record` |
+| `goi_control` | `fetch` (the task), `charge` (AirPods case to the charger), `throw` (ping-pong ball at a person), `planning` (push strokes), `objects` (grasping), `memory`, `record` |
 | `goi_bringup` | `config/` (driver, fetch, rail), `launch/robot.launch.py` |
 | `host/` | `detector_server.py`: YOLO-World, HTTP on port 8091 |
 | `firmware/` | ESP32 firmware for the LeArm board (see `firmware/README.md`) |
@@ -62,7 +62,11 @@ ros2 launch goi_bringup robot.launch.py
 host/.venv/bin/python host/detector_server.py
 ros2 run goi_control fetch --pick pen --into bowl
 ros2 run goi_control charge         # = fetch --pick airpods --onto charger
+ros2 run goi_control throw          # find the ping-pong ball, pick it up, throw it at a person
 ```
+
+`throw` swings fast: whoever it throws at stands about 60 cm in front of the base, out of the
+arm's reach. `throw --plan` prints the throw without moving.
 
 The K210's screen shows a live view while a run is going.
 

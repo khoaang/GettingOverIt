@@ -49,6 +49,15 @@ takes its centre and long side from the outline. The charger (for now a phone) i
   down and the wrist can roll the fingers square across its narrow side. From the side, at 45 deg,
   the grasp missed. It is let go 1 cm above the charger rather than pressed onto it.
 
+## Throw
+
+The ball is found by name and picked like the AirPods case: base lined up, placed by a look from
+straight above. A person is found by name from a level camera, and the base turns to the middle of
+them. The throw is one trajectory the board plays: leaning forward with the elbow and wrist cocked
+back, every joint swings forward together and the gripper opens where the ball carries furthest.
+The servos are near their top speed, so it lets go at about 2 m/s, about 60 cm before drag. The
+arm can't wind up behind itself (the fence), and an underhand lob reached only 0.4 m.
+
 ## Motion
 
 Every motion is timed by how far its busiest joint turns, so the arm moves at the same speed
