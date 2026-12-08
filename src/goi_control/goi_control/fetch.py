@@ -50,11 +50,11 @@ from goi_control.planning import burst, channel_stroke, floor_under, pad_pitch, 
 
 D = math.radians
 # Camera poses as fingertip (r, z, pitch). NEAR sees the table 17-38 cm ahead, FAR from 27 cm out.
-# CLOSE, the last look, 14-28 cm: as close in as the arm can get the camera, for something pushed
-# up against the base (nothing closer than 13 cm can be grasped anyway).
+# CLOSE, the last look, 8-23 cm: as close in as the arm can get the camera (any further back puts
+# the elbow behind the base), for something pushed up against it.
 LOOK_NEAR = (0.12, 0.10, D(-60))
 LOOK_FAR = (0.14, 0.18, D(-45))
-LOOK_CLOSE = (0.12, 0.08, D(-75))
+LOOK_CLOSE = (0.10, 0.06, D(-85))
 # A search looks across the strip of desk the arm can reach from somewhere on the rail (REACH_X m
 # out from it), sweeping one way: from LOOK_FAR these centre 16-32 cm out. Wider views look along
 # the rail at things nothing can reach.
@@ -465,7 +465,7 @@ class Fetch:
     def grasp_plan(self, x, y, z, comfort=True, steep=True):
         """Pitch to reach (x, y, z) at: the steepest (best for grasping and setting down), or with
         steep=False the least strained. Abort if the way in or out can't be done."""
-        pitch = reachable(x, y, z, comfort=comfort) if steep else easiest(x, y, z)
+        pitch = self.reachable(x, y, z, comfort=comfort) if steep else easiest(x, y, z)
         if pitch is None:
             raise Abort(f'({x * 100:.0f}, {y * 100:.0f}) cm from the base is out of reach')
         r, yaw, zz, p = polar(x, y, z, pitch, BACKOFF)
@@ -477,14 +477,14 @@ class Fetch:
     def askew(self, x, y, turn):
         """How far askew (objects.askew) the fingers would close on the object at base-frame (x, y),
         turned `turn`, grasping it the way pick_here does."""
-        pitch = reachable(x, y, self.item.grasp_z, comfort=False)
+        pitch = self.reachable(x, y, self.item.grasp_z, comfort=False)
         off = skew(math.atan2(y, x), turn, self.item.period)
         return abs(off) if pitch is None else askew(off, pitch, self.item.max_tilt)
 
     def strain(self, x, y, z, comfort=False, steep=True):
         """Strain (reachability.strain) of reaching base-frame (x, y, z) as grasp_plan would, None if
         out of reach."""
-        pitch = reachable(x, y, z, comfort=comfort) if steep else easiest(x, y, z)
+        pitch = self.reachable(x, y, z, comfort=comfort) if steep else easiest(x, y, z)
         if pitch is None:
             return None
         # The steepest pitch that works sits where the arm just runs out of reach, so its strain
@@ -546,7 +546,7 @@ class Fetch:
                 continue
             # The base stops within about half the tolerance: the grasp has to work there too.
             m = self.cfg['tolerance'] / 2
-            if any(reachable(*self.in_base(desk, s + d), self.item.grasp_z, comfort=False) is None for d in (-m, m)):
+            if any(self.reachable(*self.in_base(desk, s + d), self.item.grasp_z, comfort=False) is None for d in (-m, m)):
                 continue
             off = self.askew(x, y, turn)
             cost = abs(s - self.s) + w * pick
@@ -565,6 +565,15 @@ class Fetch:
             return float(self.s)
         return best[1]
 
+    def reachable(self, x, y, z, comfort=True):
+        """reachability.reachable, and for something that may be grasped tilted back toward the base
+        (back_tilt, deg past straight down), those pitches as well when nothing else will do."""
+        pitch = reachable(x, y, z, comfort=comfort)
+        tilt = getattr(self.item, 'back_tilt', 0)
+        if pitch is None and tilt and not comfort:
+            pitch = reachable(x, y, z, pitches=range(-95, -91 - tilt, -5), comfort=False)
+        return pitch
+
     def see_from(self):
         """How close in (m from the base axis) the object can still be found. Something boxy is
         looked at from straight above, which works closer in than the views from behind."""
@@ -579,7 +588,7 @@ class Fetch:
         # of reach, settle for less of the object.
         for past in (0.005, 0.0, -0.005, -0.01):
             gx, gy = x * (r + past) / r, y * (r + past) / r
-            if reachable(gx, gy, z, comfort=False) is not None:
+            if self.reachable(gx, gy, z, comfort=False) is not None:
                 break
         x, y = gx, gy
         pitch = self.grasp_plan(x, y, z, comfort=False)

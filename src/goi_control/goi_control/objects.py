@@ -87,7 +87,10 @@ class Block:
         # reaches it 65-80 deg down, steep enough for the wrist to roll the fingers square across
         # its narrow side. 16 cm off to the side it came in at 45 deg and missed three times.
         self.max_off = 0.04
-        self.see_from = 0.12     # m from the base axis: from straight above it was found at 15 cm
+        # Up against the base it is seen by fetch's LOOK_CLOSE (from 8 cm out) and grasped with the
+        # gripper tilted back past straight down, up to back_tilt deg: from 8 to 12 cm only
+        # -100 to -115 deg reach, the wrist then out over the case, not over the base.
+        self.see_from, self.back_tilt = 0.08, 25
         # Where the gripper stops on it, rad: good grips across the narrow side, watched, all
         # stopped at -0.42 to -0.44 (the case is hard; grip_for's fit is to the foam cube). Ones at
         # 0.0-0.07 had caught a corner and let go on lifting.
