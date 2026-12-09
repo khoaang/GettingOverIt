@@ -19,7 +19,10 @@ import numpy as np
 import serial
 from arm_driver import kinematics as k
 
-BAUD = 1500000      # the prompt starts at 115200, where a picture takes 1.4 s; here it's 0.25 s
+# The prompt starts at 115200, where a picture takes 1.4 s. At 1.5 Mbaud 1 picture in 8 came
+# short or damaged (2026-12-08: the K210 on another USB socket); at 1 Mbaud 120 in a row came
+# whole, in the same 0.23 s (0.34 with the live view).
+BAUD = 1000000
 
 # Defined once on the K210; photo() then only has to call it. The first snapshot flushes a frame
 # that may date from before the arm moved. The fill light stays on: the cube finder goes by colour,
