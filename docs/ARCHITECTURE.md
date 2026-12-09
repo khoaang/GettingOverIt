@@ -47,7 +47,9 @@ takes its centre and long side from the outline. The charger, a black puck, is a
 - Transport: if the bowl is out of reach, we set the pen down part of the way, move the base, and
   pick the pen up again. Each spot and rail position is scored by base travel, manipulability,
   and how much is left to do from there. Every set-down must be at least 5 cm closer to the goal
-  than where the object was picked up, and only where the pick-up planner will accept it.
+  than where the object was picked up (any closer at all if nothing is 5 cm closer), and only where
+  the pick-up planner will accept it. It stays 18 cm from a bowl (off the rim) but only 8 cm from
+  the charger's middle. If nothing gets it closer but the goal is in reach, it drops from there.
 - Grasp: the base lines up roughly with the pen and the wrist rolls the rest. The AirPods case is
   grasped with the base lined up so it is nearly straight ahead: the arm then reaches it 65-80 deg
   down and the wrist can roll the fingers square across its narrow side. From the side, at 45 deg,
@@ -57,8 +59,8 @@ takes its centre and long side from the outline. The charger, a black puck, is a
   can't reach straight down). The dark outline is projected onto the plane of the charger's top and
   a circle of its radius is fitted with RANSAC. Two looks agreed to 3 mm. The detector's box
   scattered 2-7 cm between runs, and the drop also absorbed any error in the rail position.
-- Faults: if the K210 stops sending pictures, it is interrupted back to its prompt, then
-  reconnected.
+- Faults: the K210 now and then ignores a request for a picture. It is asked again after 1.2 s,
+  then interrupted back to its prompt, then reconnected.
 
 ## Throw
 

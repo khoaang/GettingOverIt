@@ -265,7 +265,8 @@ class Fetch:
             if found is not None:
                 return found
             self.log("it isn't there any more; searching")
-        for s in self.stations():
+        # find_here has just swept from here too: the stations after this one (it swept twice).
+        for s in self.stations()[1 if last else 0:]:
             self.move_to(s, tolerance=0.06)     # anywhere near the station will do
             found = self.find_here()
             if found is not None:
@@ -275,14 +276,19 @@ class Fetch:
     def container(self, label):
         return self.cfg['containers'].get(label, {'height': 0.06, 'moves': False})
 
-    def container_in(self, label, pose, yaw, again=False):
+    def container_in(self, label, pose, yaw, again=False, last=None):
         """Desk xy of the middle of a container seen from one view, or None. Its box in the
-        picture covers the rim, so the middle is projected onto a plane partway up it."""
+        picture covers the rim, so the middle is projected onto a plane partway up it. Within
+        aim_max of `last` (desk, where it was seen before) a weaker sighting will do."""
         seen = self.look(pose, yaw)
         boxes = self.detect(seen[0], self.cfg.get('names', {}).get(label, [label])) if seen else []
         # The detector's floor is low for pens; a container is big and plain, and below this it
         # has picked up things across the room as the phone that stood in for the charger.
         floor = self.container(label).get('conf', self.cfg['container_conf'])
+        if last is not None and boxes and boxes[0]['conf'] >= self.cfg['known_conf'] and seen:
+            at = self.on_table(boxes[0]['center'], seen[1], height=self.container(label)['height'] / 2)
+            if at is not None and math.dist(self.in_desk(at), last) < self.cfg['aim_max']:
+                floor = self.cfg['known_conf']     # the charger, where it was, scored 0.047 (2026-12-08)
         boxes = [b for b in boxes if b['conf'] >= floor]
         if not boxes:
             return None
@@ -295,7 +301,7 @@ class Fetch:
             # of LOOK_NEAR). Straight down from high enough to see all of it is out of reach.
             if again or middle is None:
                 return None
-            return self.container_in(label, LOOK_NEAR, math.atan2(middle[1], middle[0]), again=True)
+            return self.container_in(label, LOOK_NEAR, math.atan2(middle[1], middle[0]), again=True, last=last)
         if middle is None or not self.in_reach(*middle, label):
             return None
         desk = self.in_desk(middle)
@@ -313,7 +319,7 @@ class Fetch:
             self.move_to(s, tolerance=0.06)
             aim = [self.in_base(last)] if last else []
             for pose, yaw in self.views(aim):     # the near sweep too: close in, the far one misses it
-                desk = self.container_in(label, pose, yaw)
+                desk = self.container_in(label, pose, yaw, last=last)
                 if desk is not None:
                     self.log(f'{label} at desk ({desk[0] * 100:.0f}, {desk[1] * 100:.0f}) cm')
                     remember(label, at=desk)
@@ -830,9 +836,22 @@ class Fetch:
         picked up again from, by base travel, the strain of both grasps, and what is left to do
         from there (to_go). A pen is set down lined up with the arm, so it has to be picked up
         from where it doesn't look too far askew."""
+        # Every set-down gets it closer to the goal, by a fair step if it can (asked for,
+        # 2026-12-08), else by any.
+        for step in (self.cfg['hop_min'], 0.01):
+            best = self._next_drop(step)
+            if best is not None and best[0] < self.to_go(self.s):
+                return best[1], best[2]
+        raise Abort(f'nowhere to set the {self.item.name} down that gets it closer')
+
+    def _next_drop(self, step):
+        """(cost, desk xy, turn) of the best set-down at least `step` closer to the goal, or None."""
         place = self.goal[0]
         now = math.dist(self.picked_from, place) if getattr(self, 'picked_from', None) is not None \
             else math.dist(self.in_desk((0.2, 0.0)), place)
+        # Kept clear of a bowl's rim; onto something flat, only off it: 21 cm from the charger, a
+        # set-down 5 cm closer was inside the bowl's 18 cm, and the run ended (2026-12-08).
+        clear = self.cfg['onto_clear'] if self.onto else self.cfg['drop_clear']
         w, rails = self.cfg['strain_weight'], np.arange(self.rail.s_min, self.rail.s_max + 1e-9, 0.01)
         set_z, best = self.item.grasp_z + 0.01, None
         # Something picked up lined up with the base (max_off) has to be set down far enough out
@@ -844,11 +863,8 @@ class Fetch:
             for yaw in np.radians(np.arange(-80, 81, 10)):
                 x, y = r * math.cos(yaw), r * math.sin(yaw)
                 desk = self.in_desk((x, y))
-                if x < self.cfg['drop_min_x'] or math.dist(desk, place) < self.cfg['drop_clear'] \
-                        or not self.reaches(x, y, set_z) or x < min_x:
-                    continue
-                # Every set-down gets it closer to the goal, by a fair step (asked for, 2026-12-08).
-                if math.dist(desk, place) > now - self.cfg['hop_min']:
+                if x < self.cfg['drop_min_x'] or math.dist(desk, place) < clear \
+                        or math.dist(desk, place) > now - step or not self.reaches(x, y, set_z) or x < min_x:
                     continue
                 put = self.strain(x, y, set_z, comfort=True)
                 for s in rails:
@@ -861,9 +877,7 @@ class Fetch:
                     cost = abs(s - self.s) + w * (put + pick) + self.to_go(s)
                     if best is None or cost < best[0]:
                         best = (cost, desk, yaw)
-        if best is None or best[0] >= self.to_go(self.s):
-            raise Abort(f'nowhere to set the {self.item.name} down that gets it closer')
-        return best[1], best[2]
+        return best
 
     def carry(self, drop_from=None):
         """Put the held object at the goal, hopping it along the rail if it is out of reach."""
@@ -876,7 +890,18 @@ class Fetch:
                 self.goal = (tuple(place), z)
                 goal = self.in_base(place)
             try:
-                if self.done_here():
+                final = self.done_here()
+                if not final:
+                    try:
+                        drop, turn = self.next_drop()
+                    except Abort:
+                        # No set-down gets it closer, but the goal is in reach, if only just: put it
+                        # there rather than give up (26.2 cm out, 2 mm past drop_reach, 2026-12-08).
+                        if not self.reaches(*goal, z):
+                            raise
+                        self.log(f'putting it on the {self.into or "goal"} from {math.hypot(*goal) * 100:.0f} cm out')
+                        final = True
+                if final:
                     if self.onto:
                         place = self.aim_onto(place)
                         self.goal = (tuple(place), z)
@@ -887,7 +912,6 @@ class Fetch:
                     self.arm.to_rest()
                     self.log('done')
                     return
-                drop, turn = self.next_drop()
                 self.put_here(*self.in_base(drop))
             except Missed as e:
                 self.log(f'{e}; looking for it')

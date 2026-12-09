@@ -85,6 +85,8 @@ hop_cost: 0.3
 hop_gain: 0.15
 max_hops: 4
 hop_min: 0.05        # m: each set-down on the way puts it at least this much closer to the goal
+onto_clear: 0.08     # m: set-downs on the way stay this far from the middle of a flat goal (the charger)
+known_conf: 0.03     # detector score a container needs within aim_max of where it was last seen
 # Setting down onto something (the charger): first a close look at it from where the base stands
 # to let go (from 24 cm out, going by the first sighting, the case landed 3 cm from the middle,
 # 2026-12-08). The held object hangs in the picture below row held_below; a disc further than

@@ -144,7 +144,9 @@ class WristCam:
         for _ in range(3):
             self.ser.reset_input_buffer()
             self.ser.write(b'shot(%d)\r' % quality)
-            data = self._read(3.0, until=b'@@LEN ').split(b'@@LEN ', 1)[-1]
+            # A picture's first line comes within 0.5 s; one that hasn't in 1.2 never will (the
+            # K210 drops a request now and then: at 3 s a try the arm stood still 3-12 s, 2026-12-08).
+            data = self._read(1.2, until=b'@@LEN ').split(b'@@LEN ', 1)[-1]
             end = time.time() + 2.0
             while b'\n' not in data and time.time() < end:
                 data += self.ser.read(64)
