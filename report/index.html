@@ -41,7 +41,7 @@
 
   <figure>
     <video controls preload="metadata" playsinline src="media/demo.mp4" width="100%"></video>
-    <figcaption>AirPods case to the charger. It gets set down twice on the way, and the ring lights up green at the end.</figcaption>
+    <figcaption>AirPods case to the charger.</figcaption>
   </figure>
 
   <h2>1. Introduction</h2>
@@ -229,18 +229,18 @@
   <h3>Sensing</h3>
   <p>The rail position is a calibrated offset less the distance to the end of the rail (from the ultrasonic sensor). We take the median over 0.3s twice and wait till the arm is out of the beam (otherwise we might be reading the arm’s own wrist).</p>
   <p>The K210 takes a 320x240 picture and YOLO-World on a laptop GPU will return a box for “pen” or “bowl”. We turn the pixel into a ray (with the camera model) and intersect it with the desk plane (using the FK of the arm – Labs 3 &amp; 6). So we get the position in the base frame regardless of the arm’s pose. For the pen we fit a line to the pixels within the box versus the background to get the direction and width of the pen (which tells us how much the gripper needs to close).</p>
-  <p>For the charger we fit a circle to its dark rim and measure where the case is relative to it, in the same picture – that way most of the error in the arm's pose cancels out. If the case is 0.8–3cm off, the arm closes the gripper, nudges it over and looks again. The charger's ring lights up green once it is charging, so that's how we know we're done.</p>
+  <p>For the charger we fit a circle to its dark rim and measure where the case is relative to it, in the same picture – that way most of the error in the arm's pose cancels out. If the case is 0.8–3cm off, the arm closes the gripper, nudges it over and looks again. The charger's ring lights up green when it is charging, and the run stops there.</p>
   <div class="columns">
     <div class="column">
       <figure>
         <img src="media/wrist-search.jpg" width="320" height="240" alt="The AirPods case on the desk, seen from the wrist camera.">
-        <figcaption>A wrist camera photo during a search – the AirPods case on the mat.</figcaption>
+        <figcaption>A wrist camera photo during a search.</figcaption>
       </figure>
     </div>
     <div class="column">
       <figure>
         <img src="media/wrist-charging.jpg" width="320" height="240" alt="The AirPods case on the charger, its ring glowing green, seen from the wrist camera.">
-        <figcaption>After a nudge. The ring is glowing green, so it's charging.</figcaption>
+        <figcaption>The case on the charger after a nudge.</figcaption>
       </figure>
     </div>
   </div>
@@ -279,7 +279,7 @@
   <p>The video at the top of the page is a full run of the charger task. In our last four runs (8 December) the case ended up charging every time – three times on the first set-down, and once after a second set-down and two nudges. They took between 63 and 140 seconds. Here's another run from closer:</p>
   <figure>
     <video controls preload="metadata" playsinline src="media/demo-close.mp4" width="100%"></video>
-    <figcaption>Another run, filmed from the end of the rail.</figcaption>
+    <figcaption>Another run, from the end of the rail.</figcaption>
   </figure>
   <!-- Add trial counts and measured errors here. -->
 
