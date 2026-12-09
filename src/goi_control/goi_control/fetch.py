@@ -106,6 +106,7 @@ class Fetch:
         self.arm.report = lambda kind, ms, peak: self.record.event('motion', move=kind, ms=round(ms),
                                                                    peak=round(peak, 2))
         self.arm.wait_for_joints()      # the driver holds the arm's port, so the other one is the K210
+        self.arm.home()                 # every task starts from the same pose, as after power-on
         self.cfg = config.load('fetch.yaml')
         self.rail = Rail()
         self.eye = Eye(**self.cfg['camera'])

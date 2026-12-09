@@ -46,8 +46,7 @@
   </figure>
 
   <h2 id="intro">1. Introduction</h2>
-  <p>A desk arm can only reach about 30cm. We placed a Hiwonder LeArm onto an unpowered rail along the edge of the desk and got it to move itself – i.e. close the gripper, press it into the desk and push so that the carriage goes the other way. Then the same gripper picks things up. Our demo is to find a pen and put it into a bowl (which might be right at the end of the 79cm rail). If the bowl is out of reach then the arm puts the pen down nearer the bowl, moves and picks it up again (as it cannot hold the pen and push at once).</p>
-  <p>Later on we added a second task (the one in the video) – find an AirPods case and put it on a wireless charger, close enough to the middle that it actually charges.</p>
+  <p>A desk arm can only reach about 30cm. We placed a Hiwonder LeArm onto an unpowered rail along the edge of the desk and got it to move itself – i.e. close the gripper, press it into the desk and push so that the carriage goes the other way. Then the same gripper picks things up. Our demo is to find a pair of (probably uncharged, low battery) airpods on a desk, and place them onto a wireless charger. If the airpods are in hand, and the charging pad is out of reach, the arm puts the airpods down closer to the pad, then moves and repicks up the airpods.</p>
 
   <figure>
     <iframe src="https://giphy.com/embed/WS5CuBNfCnOd9NLA0W" width="480" height="270" style="max-width:100%; border:0" allowfullscreen title="Getting Over It with Bennett Foddy"></iframe>
@@ -61,18 +60,18 @@
   <ul>
     <li>Move along the rail using only the arm's own servos, and stop within 4 cm of the target (close enough for everything that follows to work).</li>
     <li>Know the rail position without a motor or an encoder.</li>
-    <li>Find a pen lying at any angle and pick it up.</li>
-    <li>Deliver it to a bowl anywhere along the rail, including further away than the arm can reach from one spot.</li>
+    <li>Find the AirPods anywhere on the desk and pick them up.</li>
+    <li>Put them on a charging pad anywhere along the rail, even further than the arm can reach from one spot, and close enough to the middle that they charge.</li>
     <li>Check every motion with inverse kinematics before moving, and stop instead of guessing when something can't be reached.</li>
   </ul>
   <h3>The design we chose</h3>
-  <p>The arm sits on a carriage on a passive rail and pushes itself along with its closed gripper. An ultrasonic sensor on the base gives the rail position, a camera on the wrist finds the pen and the bowl, and one task script plans and runs the whole thing.</p>
+  <p>The arm sits on a carriage on a passive rail and pushes itself along with its closed gripper. An ultrasonic sensor on the base gives the rail position, a camera on the wrist finds the AirPods and the charger, and one task script plans and runs the whole thing.</p>
   <h3>Design choices and trade-offs</h3>
   <p>We wanted to use an overhead camera and AprilTags at each end of the rail to do the localization. The tags got missed about half the time in the 320×240 wrist image so we switched out the tags and the camera for the ultrasonic sensor. Finally, the separate ROS action servers (move, pick, place) became one task script – much easier to debug.</p>
   <ul>
     <li><b>Ultrasonic sensor instead of an overhead camera.</b> One number, read directly, and nothing to calibrate above the desk. But it only measures along the rail, the far end has to be kept clear, and the arm has to be out of the beam when we read it.</li>
     <li><b>Wrist camera only.</b> Objects are measured in the arm's own frame, so a pick doesn't depend on how well we know the rail position. The cost is a 320x240 image and an arm that has to move to look around, which makes searching slow.</li>
-    <li><b>The gripper is also the push pad.</b> No extra hardware, but the arm can't carry while it moves, which is why the pen gets set down and picked up again.</li>
+    <li><b>The gripper is also the push pad.</b> No extra hardware, but the arm can't carry while it moves, which is why the AirPods get set down and picked up again.</li>
     <li><b>Trajectories played back on the board.</b> Much smoother than streaming single moves from the laptop, but each trajectory is limited to 16 points.</li>
     <li><b>Finding objects by name on the laptop GPU.</b> YOLO-World can look for anything we can name, but it needs a GPU and a separate Python environment from ROS.</li>
   </ul>
@@ -194,9 +193,9 @@
     <div class="layer">
       <p class="pkg">goi_control <span>&middot; the task</span></p>
       <div class="mods">
-        <div><b>fetch</b>Find the pen, carry it, drop it; move along the rail</div>
+        <div><b>fetch</b>Find the AirPods, carry them, set them on the charger; move along the rail</div>
         <div><b>planning</b>Where to put the base; the push stroke</div>
-        <div><b>objects</b>Locating the pen and closing the gripper on it</div>
+        <div><b>objects</b>Locating the AirPods and closing the gripper on them</div>
         <div><b>memory</b>Where things were last seen</div>
         <div><b>record</b>Log, photos and events of every run</div>
       </div>
@@ -204,7 +203,7 @@
     <div class="layer">
       <p class="pkg">goi_perception <span>&middot; camera and frames</span></p>
       <div class="mods">
-        <div><b>wrist_cam</b>Photos from the K210; pixel to desk; pen line fit</div>
+        <div><b>wrist_cam</b>Photos from the K210; pixel to desk; charger circle fit</div>
         <div><b>rail</b>Rail geometry; desk and base frames</div>
         <div><b>config</b>Loads the YAML files</div>
       </div>
@@ -229,7 +228,7 @@
 
   <h3>Sensing</h3>
   <p>The rail position is a calibrated offset less the distance to the end of the rail (from the ultrasonic sensor). We take the median over 0.3s twice and wait till the arm is out of the beam (otherwise we might be reading the arm’s own wrist).</p>
-  <p>The K210 takes a 320x240 picture and YOLO-World on a laptop GPU will return a box for “pen” or “bowl”. We turn the pixel into a ray (with the camera model) and intersect it with the desk plane (using the FK of the arm – Labs 3 &amp; 6). So we get the position in the base frame regardless of the arm’s pose. For the pen we fit a line to the pixels within the box versus the background to get the direction and width of the pen (which tells us how much the gripper needs to close).</p>
+  <p>The K210 takes a 320x240 picture and YOLO-World on a laptop GPU will return a box for “airpods case” or “black disc” (the charger). We turn the pixel into a ray (with the camera model) and intersect it with the desk plane (using the FK of the arm – Labs 3 &amp; 6). So we get the position in the base frame regardless of the arm’s pose. For the AirPods we also look for the white of the case and check that it is the right size, which tells us where it is and which way it is turned (so the gripper closes across its short side).</p>
   <div class="columns">
     <div class="column">
       <figure>
@@ -247,7 +246,7 @@
 
   <h3>Planning</h3>
   <p>Each pose is solved with inverse kinematics before the arm moves (Lab 5). The poses that went wrong were those near full extension – so we use Yoshikawa’s manipulability, &radic;det(<i>J J</i><sup>T</sup>), to penalize them (Lab 7). With the gripper pitch fixed by the task, det&nbsp;<i>J</i> = <i>r L</i><sub>2</sub><i>L</i><sub>3</sub>&nbsp;sin&nbsp;&theta;<sub>elbow</sub>, and we use 1/|sin&nbsp;&theta;<sub>elbow</sub>|&nbsp;&minus;&nbsp;1 as a cost.</p>
-  <p>The costs are in meters of base travel. To pick up the pen, the planner goes through all the rail positions at 1cm intervals and adds on the travel, the cost of the grasp and an estimate of what is left (either the cost of the final drop or the rail left to cover plus a fixed cost per set-down). It does the same for set-downs over all the possible places the pen could be put and all the possible places it could be picked up from again. A set-down is only accepted if it lowers the estimate. In our first version we only allowed the base to go 35° off the direction of the pen and ignored the wrist roll. As a result the pen kept being put down a few cm away (once backwards). With the roll included, all the layouts we have tried in simulation need at most one.</p>
+  <p>The costs are in meters of base travel. To pick up the AirPods, the planner goes through all the rail positions at 1cm intervals and adds on the travel, the cost of the grasp and an estimate of what is left (either the cost of the final drop or the rail left to cover plus a fixed cost per set-down). It does the same for set-downs over all the possible places the AirPods could be put and all the possible places it could be picked up from again. A set-down is only accepted if it lowers the estimate. In our first version we only allowed the base to go 35° off the direction of the pen and ignored the wrist roll. As a result the pen (our first test object) kept being put down a few cm away (once backwards). With the roll included, all the layouts we have tried in simulation need at most one.</p>
 
   <h3>Actuation</h3>
   <p>Push Stroke:</p>
@@ -262,25 +261,26 @@
   <p>The motion of the arm is timed by the joint that turns the most (which is 2.9 rad/s on average, and never above 3.3). There were two hardware issues that were quite difficult to track down. If a planned trajectory had more than 16 points, it came in too many packets, which would overflow the ESP's 256 byte buffer, causing it to fail. Also, under load the base servo wouldn't fully reach along the direction of the rail, which still is a slight issue but now is mitigated.</p>
 
   <h3>A complete run</h3>
-  <p>The driver is started with <code>ros2 launch goi_bringup robot.launch.py</code>, the detector with <code>host/detector_server.py</code>, and the task with <code>ros2 run goi_control fetch --pick pen --into bowl</code>. Then:</p>
+  <p>The driver is started with <code>ros2 launch goi_bringup robot.launch.py</code>, the detector with <code>host/detector_server.py</code>, and the task with <code>ros2 run goi_control charge</code>. Then:</p>
   <ol>
     <li>Read the sonar to get the rail position.</li>
-    <li>Find the bowl with the wrist camera, and check that some rail position can reach it.</li>
-    <li>Find the pen. The place it was last seen is tried first; after that the arm stops at stations along the rail and looks from each one.</li>
+    <li>Find the charger with the wrist camera, and check that some rail position can reach it.</li>
+    <li>Find the AirPods. The place they were last seen is tried first; after that the arm stops at stations along the rail and looks from each one.</li>
     <li>Choose where to stand for the pick, push there, and read the sonar again.</li>
-    <li>Photograph the pen from there, fit a line to it, roll the wrist to match and grasp it.</li>
-    <li>If the bowl is in reach, drop the pen in. If not, set the pen down towards the bowl, push along the rail, pick it up again, and repeat.</li>
+    <li>Photograph the AirPods from there, roll the wrist to line up with the case and grasp it.</li>
+    <li>If the charger is in reach, set the AirPods on it. If not, set them down closer to the charger, push along the rail, pick them up again, and repeat.</li>
+    <li>Look at the AirPods on the charger and nudge them toward the middle if needed, until it starts charging.</li>
     <li>Save where everything ended up, along with the photos and readings from the run.</li>
   </ol>
 
-  <h3>The charger task</h3>
-  <p>This one is started with <code>ros2 run goi_control charge</code>. Finding the case and moving it along the rail work the same way as for the pen, but the drop has to be much more precise – the case has to be within about a centimetre of the middle of the charger to charge.</p>
+  <h3>Getting it on the charger</h3>
+  <p>This is the hardest part – the AirPods have to be within about a centimetre of the middle of the charger to charge.</p>
   <p>For the charger we fit a circle to its dark rim and measure where the case is relative to it, in the same picture – that way most of the error in the arm's pose cancels out. If the case is 0.8–3cm off, the arm closes the gripper, nudges it over and looks again. The charger's ring lights up green when it is charging, and the run stops there.</p>
 
   <h2 id="results">4. Results</h2>
-  <p>Every run saves the photos, detections, grasps and sonar readings and the time and max joint speed for each move. On 6 December all 25 grasp tries held the pen. The last version did the task in 85 seconds with one set-down (pen at one end of the desk, bowl at the other). The earlier versions took between 63 and 238 seconds.</p>
+  <p>Every run saves the photos, detections, grasps and sonar readings and the time and max joint speed for each move. The video at the top of the page is a full run. In our last four runs (8 December) the AirPods ended up charging every time – three times on the first set-down, and once after a second set-down and two nudges. They took between 63 and 140 seconds. Before the AirPods we tested with a pen: on 6 December all 25 grasp tries held it.</p>
   <p>We still need to measure, from different start positions, the rail stop error against a tape measure, pick-up success and delivery success (with time per run).</p>
-  <p>The video at the top of the page is a full run of the charger task. In our last four runs (8 December) the case ended up charging every time – three times on the first set-down, and once after a second set-down and two nudges. They took between 63 and 140 seconds. Here's another run from closer:</p>
+  <p>Here's another run from closer:</p>
   <figure>
     <video controls preload="metadata" playsinline src="media/demo-close.mp4" width="100%"></video>
     <figcaption>Another run, from the end of the rail.</figcaption>
@@ -288,10 +288,10 @@
   <!-- Add trial counts and measured errors here. -->
 
   <h2 id="conclusion">5. Conclusion</h2>
-  <p>The finished robot does what we set out to do: it moves itself along the rail with its gripper, knows where it is from the sonar, and gets a pen into a bowl that is further away than it can reach. We have not yet measured how well it meets the stopping tolerance or how often a full delivery succeeds, so those two criteria are still open.</p>
+  <p>The finished robot does what we set out to do: it moves itself along the rail with its gripper, knows where it is from the sonar, and gets the AirPods onto a charger that is further away than it can reach. We have not yet measured how well it meets the stopping tolerance or how often a full delivery succeeds, so those two criteria are still open.</p>
   <p>The difficulties were mostly in the hardware: strokes that slipped on the crossbar or when pulling, AprilTags that the wrist camera kept missing, trajectories that silently never started, and a base servo that falls short under load.</p>
   <p>There are some hacks. The base servo has a trim to make up for stopping short. Trajectories are capped at 16 points so they fit in one serial packet. Pull strokes only get about half their travel, and we plan around that instead of fixing it. The cost of a set-down is a number we tuned by hand.</p>
-  <p>With more time we would measure the stopping error and success rates properly, put a rubber pad on the gripper so pull strokes grip as well as pushes, and find a way to carry the pen while moving so it doesn't have to be set down at all.</p>
+  <p>With more time we would measure the stopping error and success rates properly, put a rubber pad on the gripper so pull strokes grip as well as pushes, and find a way to carry the AirPods while moving so it doesn't have to be set down at all.</p>
 
   <h2 id="team">6. Team</h2>
   <p><b>Michael Li</b>, mechanical engineering and computer science. Robotics and computer vision; fabrication and software.<br>

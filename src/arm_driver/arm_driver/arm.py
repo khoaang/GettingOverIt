@@ -185,6 +185,11 @@ class Arm:
         self.wait(len(path) * step_ms / 1000 + 0.1)
 
     # --- composites -------------------------------------------------------
+    def home(self, ms=None):
+        """Joint-space move to where the board puts the arm at power-on: every joint at its middle,
+        straight up. The gripper is left as it is (it may be holding something)."""
+        self.move(ms, base=0.0, shoulder=0.0, elbow=0.0, wrist_pitch=0.0, wrist_roll=0.0)
+
     def to_rest(self, ms=None):
         """Joint-space move to the compact rest pose, wrist square (safe from anywhere, incl.
         straight up)."""
