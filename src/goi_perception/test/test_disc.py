@@ -23,3 +23,16 @@ def test_partial_outline_beside_an_edge():
 
 def test_wrong_size_is_not_it():
     assert fit_circle(arc(0.2, 0.0, 0.08, 0, 2 * math.pi), 0.04, 0.004) is None
+
+
+def test_outline_with_a_white_case_in_the_picture():
+    # The held case fills the bottom of the picture: the threshold must still part the charger
+    # from the desk, not white from everything else (2026-12-08).
+    import cv2
+    from goi_perception.wrist_cam import dark_outline
+    img = np.full((240, 320, 3), (70, 95, 170), np.uint8)               # the mat
+    cv2.circle(img, (180, 80), 55, (45, 25, 20), -1)                     # the charger
+    cv2.rectangle(img, (120, 135), (240, 240), (245, 245, 245), -1)      # the held case
+    pts = dark_outline(img, (165, 100), 54)
+    fit = fit_circle(pts, 55, 3)
+    assert fit is not None and math.dist(fit[0], (180, 80)) < 2

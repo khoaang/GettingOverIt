@@ -58,7 +58,12 @@ takes its centre and long side from the outline. The charger, a black puck, is a
   charger from the steepest pose that keeps it clear of the held case (65-75 deg down; the camera
   can't reach straight down). The dark outline is projected onto the plane of the charger's top and
   a circle of its radius is fitted with RANSAC. Two looks agreed to 3 mm. The detector's box
-  scattered 2-7 cm between runs, and the drop also absorbed any error in the rail position.
+  scattered 2-7 cm between runs, and the drop also absorbed any error in the rail position. White
+  is left out of the threshold, so the held case doesn't hide the charger.
+- Centering: charging wants the case within about a centimetre of the middle. After letting go,
+  the arm looks; if the case is on the charger but more than 1.5 cm off, it is picked up and set
+  down again, aimed afresh (at most twice). On the charger, the case is taken to sit 1 cm higher,
+  both where it is seen and where it is gripped.
 - Faults: the K210 now and then ignores a request for a picture. It is asked again after 1.2 s,
   then interrupted back to its prompt, then reconnected.
 

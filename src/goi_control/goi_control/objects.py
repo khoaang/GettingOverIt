@@ -81,6 +81,7 @@ class Block:
         self.width, self.length, self.height = thing['width'], thing['length'], thing['height']
         self.turn = math.radians(thing.get('turn', 0))
         self.grasp_z, self.max_tilt = cfg['table_z'] + self.height / 2, 0.01
+        self.raised = 0.0       # m it sits above the desk (on the charger); see Fetch.raised
         self.max_skew = math.radians(25)        # further round, it is wider than the open gripper
         self.squeeze = 0.2                      # hard and smooth
         # Grasped with the base lined up so it is within this of straight ahead, m: there the arm
@@ -105,7 +106,7 @@ class Block:
         if white is not None:
             rough = white[0]
         else:
-            rough = fetch.on_table(boxes[0]['center'], q, self.height / 2) if boxes else None
+            rough = fetch.on_table(boxes[0]['center'], q, self.raised + self.height / 2) if boxes else None
         if rough is None:
             return None
         r, yaw = math.hypot(*rough), math.atan2(rough[1], rough[0])
@@ -124,7 +125,7 @@ class Block:
         projected onto a plane at its height, is about this size (paper is bigger, the shine on
         the desk isn't white), or None."""
         for hull in find_white(img):
-            pts = [fetch.on_table(uv, q, self.height) for uv in hull]
+            pts = [fetch.on_table(uv, q, self.raised + self.height) for uv in hull]
             if any(p is None for p in pts):
                 continue
             rect = cv2.minAreaRect(np.array(pts, np.float32))
@@ -140,7 +141,7 @@ class Block:
         size is there (the detector does see things)."""
         eye = fetch.eye
         origin, right, down, ahead = eye.frame(q)
-        to = np.array([*rough, fetch.cfg['table_z'] + self.height]) - origin
+        to = np.array([*rough, fetch.cfg['table_z'] + self.raised + self.height]) - origin
         depth = float(to @ ahead)
         if depth <= 0.05:
             return None
@@ -151,7 +152,7 @@ class Block:
         (u, v), (du, dv) = block
         half = 0.5 * math.sqrt(self.width * self.length) * eye.fx / depth
         fetch.mark([(u - half, v - half, u + half, v + half, self.name)])
-        centre, a, b = (fetch.on_table((u + t * du, v + t * dv), q, self.height) for t in (0, -15, 15))
+        centre, a, b = (fetch.on_table((u + t * du, v + t * dv), q, self.raised + self.height) for t in (0, -15, 15))
         if centre is None or a is None or b is None:
             return None
         return float(centre[0]), float(centre[1]), (math.atan2(*(b - a)[::-1]) + self.turn) % math.pi

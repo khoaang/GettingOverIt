@@ -24,6 +24,7 @@ Where each thing was last seen is kept between runs (memory.py).
 """
 import argparse
 import collections
+import contextlib
 import glob
 import itertools
 import json
@@ -882,7 +883,8 @@ class Fetch:
     def carry(self, drop_from=None):
         """Put the held object at the goal, hopping it along the rail if it is out of reach."""
         place, z = self.goal
-        for _ in range(self.cfg['max_hops'] + 1):
+        self.corrections = 0
+        for _ in range(self.cfg['max_hops'] + self.cfg['corrections'] + 1):
             goal = self.in_base(place)
             if self.done_here() and self.into and self.container(self.into)['moves']:
                 place = self.look_again(self.into, np.array(place) + [self.cfg['drop_in'], 0.0]) \
@@ -922,14 +924,37 @@ class Fetch:
             self.pick(self.find_here(self.in_base(drop)) or self.find())
         raise Abort(f'still out of reach after {self.cfg["max_hops"]} set-downs')
 
+    @contextlib.contextmanager
+    def raised(self, height):
+        """Within this, the object is taken to sit `height` m above the desk (on the charger):
+        seen from the side, 1 cm of height is up to 1 cm across the desk, and the fingers would
+        press on the charger."""
+        z = self.item.grasp_z
+        self.item.raised, self.item.grasp_z = height, z + height
+        try:
+            yield
+        finally:
+            self.item.raised, self.item.grasp_z = 0.0, z
+
     def landed(self, goal):
-        """Look at where the object was let go: True if it is on the goal (base xy). If it isn't,
-        it is picked up again from wherever it is."""
-        found = self.find_here(goal)
+        """Look at where the object was let go: True if it is on the middle of the goal (base xy),
+        or close enough after the corrections allowed. If not, it is picked up again: off the
+        charger to be put down again, aimed afresh, or from wherever it fell."""
+        info = self.container(self.onto)
+        with self.raised(info['height']):
+            found = self.find_here(goal)
         off = None if found is None else math.dist(found[:2], goal)
-        if off is not None and off < self.cfg['landed_tol']:
+        on_it = off is not None and off < info.get('radius', 0.05)
+        if off is not None and (off < self.cfg['landed_tol'] or on_it and self.corrections >= self.cfg['corrections']):
             self.log(f'on the {self.onto}, {off * 100:.1f} cm from its middle')
             return True
+        if on_it:
+            # Charging wants it within about a centimetre of the middle (asked for, 2026-12-08).
+            self.corrections += 1
+            self.log(f'on the {self.onto} but {off * 100:.1f} cm from its middle: setting it down again')
+            with self.raised(info['height']):
+                self.pick(found)
+            return False
         self.log(f'not on the {self.onto}' + ('' if off is None else f': {off * 100:.0f} cm off'))
         self.pick(found or self.find())
         return False

@@ -93,7 +93,9 @@ known_conf: 0.03     # detector score a container needs within aim_max of where 
 # aim_max from the first sighting is something else.
 held_below: 170
 aim_max: 0.08
-landed_tol: 0.05     # let go on a flat thing (charger): it is there if seen within this of its middle
+landed_tol: 0.015    # m: set down on a flat thing (the charger), it is there if seen within this of its
+                     # middle. Charging wants about a centimetre: 5 cm let a case sit off it (2026-12-08)
+corrections: 2       # times it is picked up off the charger and set down again to get it closer to the middle
 # Carrying: the object is never set down within this of the place point (it could land on the
 # bowl's rim).
 drop_reach: 0.26      # m: no final drop from farther out than this

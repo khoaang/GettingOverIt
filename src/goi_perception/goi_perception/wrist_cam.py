@@ -269,8 +269,15 @@ def dark_outline(img, near, radius):
     x2, y2 = min(int(near[0] + 2 * radius), w), min(int(near[1] + 2 * radius), h)
     if x2 - x1 < radius or y2 - y1 < radius:
         return np.zeros((0, 2))
-    v = cv2.cvtColor(cv2.GaussianBlur(img, (5, 5), 0), cv2.COLOR_BGR2HSV)[y1:y2, x1:x2, 2]
-    _, dark = cv2.threshold(v, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+    hsv = cv2.cvtColor(cv2.GaussianBlur(img, (5, 5), 0), cv2.COLOR_BGR2HSV)[y1:y2, x1:x2]
+    v = hsv[..., 2]
+    # The threshold leaves white things out (the held case, filling the bottom of the picture,
+    # split white from the rest, and the charger went in with the desk, 2026-12-08).
+    white = (v > 190) & (hsv[..., 1] < 70)
+    if (~white).sum() < 50:
+        return np.zeros((0, 2))
+    t, _ = cv2.threshold(v[~white].reshape(-1, 1), 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    dark = ((v < t) & ~white).astype(np.uint8) * 255
     dark = cv2.morphologyEx(dark, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
     dark = cv2.morphologyEx(dark, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
     best = None
@@ -286,6 +293,9 @@ def dark_outline(img, near, radius):
     pts = best[1]
     edge = (pts[:, 0] <= max(x1, 1) + 1) | (pts[:, 0] >= min(x2, w - 1) - 2) | \
            (pts[:, 1] <= max(y1, 1) + 1) | (pts[:, 1] >= min(y2, h - 1) - 2)
+    # Where it borders something white, that is the white thing's edge (the case on it or held).
+    near_white = cv2.dilate(white.astype(np.uint8), np.ones((9, 9), np.uint8))
+    edge |= near_white[pts[:, 1].astype(int) - y1, pts[:, 0].astype(int) - x1] > 0
     return pts[~edge]
 
 
