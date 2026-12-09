@@ -40,12 +40,13 @@
 <div class="content">
 
   <figure>
-    <video controls preload="metadata" src="media/demo.mp4" width="100%"></video>
-    <figcaption>Pen to bowl.</figcaption>
+    <video controls preload="metadata" playsinline src="media/demo.mp4" width="100%"></video>
+    <figcaption>AirPods case to the charger. It gets set down twice on the way, and the ring lights up green at the end.</figcaption>
   </figure>
 
   <h2>1. Introduction</h2>
   <p>A desk arm can only reach about 30cm. We placed a Hiwonder LeArm onto an unpowered rail along the edge of the desk and got it to move itself – i.e. close the gripper, press it into the desk and push so that the carriage goes the other way. Then the same gripper picks things up. Our demo is to find a pen and put it into a bowl (which might be right at the end of the 79cm rail). If the bowl is out of reach then the arm puts the pen down nearer the bowl, moves and picks it up again (as it cannot hold the pen and push at once).</p>
+  <p>Later on we added a second task (the one in the video) – find an AirPods case and put it on a wireless charger, close enough to the middle that it actually charges.</p>
 
   <figure>
     <iframe src="https://giphy.com/embed/WS5CuBNfCnOd9NLA0W" width="480" height="270" style="max-width:100%; border:0" allowfullscreen title="Getting Over It with Bennett Foddy"></iframe>
@@ -228,17 +229,18 @@
   <h3>Sensing</h3>
   <p>The rail position is a calibrated offset less the distance to the end of the rail (from the ultrasonic sensor). We take the median over 0.3s twice and wait till the arm is out of the beam (otherwise we might be reading the arm’s own wrist).</p>
   <p>The K210 takes a 320x240 picture and YOLO-World on a laptop GPU will return a box for “pen” or “bowl”. We turn the pixel into a ray (with the camera model) and intersect it with the desk plane (using the FK of the arm – Labs 3 &amp; 6). So we get the position in the base frame regardless of the arm’s pose. For the pen we fit a line to the pixels within the box versus the background to get the direction and width of the pen (which tells us how much the gripper needs to close).</p>
+  <p>For the charger we fit a circle to its dark rim and measure where the case is relative to it, in the same picture – that way most of the error in the arm's pose cancels out. If the case is 0.8–3cm off, the arm closes the gripper, nudges it over and looks again. The charger's ring lights up green once it is charging, so that's how we know we're done.</p>
   <div class="columns">
     <div class="column">
       <figure>
-        <img src="media/wrist-pen.jpg" width="320" height="240" alt="A pen on the desk, seen from the wrist camera.">
-        <figcaption>A wrist camera photo during a search. YOLO-World gave the pen 0.61.</figcaption>
+        <img src="media/wrist-search.jpg" width="320" height="240" alt="The AirPods case on the desk, seen from the wrist camera.">
+        <figcaption>A wrist camera photo during a search – the AirPods case on the mat.</figcaption>
       </figure>
     </div>
     <div class="column">
       <figure>
-        <img src="media/wrist-bowl.jpg" width="320" height="240" alt="The bowl with a pen in it, seen from the wrist camera.">
-        <figcaption>The bowl at the start of a run, still holding the pen from the run before.</figcaption>
+        <img src="media/wrist-charging.jpg" width="320" height="240" alt="The AirPods case on the charger, its ring glowing green, seen from the wrist camera.">
+        <figcaption>After a nudge. The ring is glowing green, so it's charging.</figcaption>
       </figure>
     </div>
   </div>
@@ -274,7 +276,11 @@
   <h2>4. Results</h2>
   <p>Every run saves the photos, detections, grasps and sonar readings and the time and max joint speed for each move. On 6 December all 25 grasp tries held the pen. The last version did the task in 85 seconds with one set-down (pen at one end of the desk, bowl at the other). The earlier versions took between 63 and 238 seconds.</p>
   <p>We still need to measure, from different start positions, the rail stop error against a tape measure, pick-up success and delivery success (with time per run).</p>
-  <p>The video at the top of the page shows a full run, pen to bowl.</p>
+  <p>The video at the top of the page is a full run of the charger task. In our last four runs (8 December) the case ended up charging every time – three times on the first set-down, and once after a second set-down and two nudges. They took between 63 and 140 seconds. Here's another run from closer:</p>
+  <figure>
+    <video controls preload="metadata" playsinline src="media/demo-close.mp4" width="100%"></video>
+    <figcaption>Another run, filmed from the end of the rail.</figcaption>
+  </figure>
   <!-- Add trial counts and measured errors here. -->
 
   <h2>5. Conclusion</h2>
@@ -289,6 +295,10 @@
   <b>Marco Ma</b>, mechanical engineering and EECS. Systems that combine hardware and software.<br>
   <b>Khoa Nguyen</b>, EECS and linguistics. Embedded systems and human-robot interaction.</p>
   <!-- Required by the report instructions: the major contributions of each team member. Add them here. -->
+  <figure class="has-text-centered">
+    <video autoplay loop muted playsinline src="media/wave.mp4" width="270"></video>
+    <figcaption>Waving goodbye.</figcaption>
+  </figure>
 
   <h2>7. Additional materials</h2>
   <ul>
@@ -296,7 +306,7 @@
     <li><a href="https://github.com/khoaang/GettingOverIt/tree/main/firmware">Firmware</a> for the ESP32 board, with the commands we added</li>
     <li><a href="https://github.com/khoaang/GettingOverIt/blob/main/docs/ARCHITECTURE.md">Architecture notes</a></li>
     <li><a href="https://docs.hiwonder.com/projects/LeArm_AI/en/latest/">Hiwonder LeArm AI documentation</a>, including the serial protocol</li>
-    <li><a href="media/demo.mp4">Demo video</a></li>
+    <li><a href="media/demo.mp4">Demo video</a> and <a href="media/demo-close.mp4">another run, closer</a></li>
     <li><a href="https://docs.google.com/presentation/d/16jAkr-2hscGnNRqAIE3B_YN0l7H66oYcu7GKDqIHmnk/edit">Presentation slides</a></li>
   </ul>
 
