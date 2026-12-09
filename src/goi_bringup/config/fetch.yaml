@@ -23,15 +23,17 @@ detector_conf: 0.03   # a clear pen scores 0.1-0.35 in a 320x240 picture, and no
 containers:
   bowl: {height: 0.06, moves: false}
   hand: {height: 0.03, moves: true}
-  charger: {height: 0.008, moves: false}    # fetch --onto: let go just above it
+  # fetch --onto: let go just above it. Its own score floor: "black disc" scored the charger
+  # 0.07-0.36 and nothing else above 0.05 in 650 wrist-camera pictures (2026-12-08).
+  charger: {height: 0.01, moves: false, conf: 0.06}
 # Boxy things to pick up, by name: what to ask the detector for, their size lying flat (m), and
 # how far to turn the grasp from the usual one (deg). At 0 the fingers close across the narrow side.
 things:
   airpods: {labels: [airpods case, earbuds case], width: 0.045, length: 0.061, height: 0.021, turn: 0}
-# What to ask the detector for when a name isn't what the thing looks like: the wireless charger
-# is a phone lying face up for now.
+# What to ask the detector for when a name isn't what the thing looks like. The wireless charger
+# is a black puck: "wireless charger" scores a phone 0.3-0.44, "cell phone" a laptop or the rail.
 names:
-  charger: [cell phone, phone]
+  charger: [black disc]
 drop_from: 0.14       # fingertip height above the desk when letting go over a container, m
 drop_in: 0.03         # let go this far short of the container's middle, toward the rail, m
 
@@ -87,7 +89,8 @@ landed_tol: 0.05     # let go on a flat thing (charger): it is there if seen wit
 # bowl's rim).
 drop_reach: 0.26      # m: no final drop from farther out than this
 pick_reach: 0.24      # m: no grasp from farther out (strain only ranks; at 28 cm the AirPods case slipped out)
-container_conf: 0.15  # detector score a container needs: the phone scores 0.17-0.78, things it is not 0.04-0.08
+container_conf: 0.15  # detector score a container needs (unless it sets its own conf): the
+                      # phone that stood in for the charger scored 0.17-0.78, things it is not 0.04-0.08
 drop_clear: 0.18      # (from the place point, 3 cm short of a bowl's middle: 0.10 set a pen at the rim)
 see_from: 0.17       # m from the base axis: anything closer is under the wrist camera's view
 drop_min_x: 0.12      # and only this far in front of the base axis: the rail is 7 cm either side

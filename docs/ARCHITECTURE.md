@@ -26,7 +26,8 @@ pixel onto the desk using the camera model and the arm's forward kinematics (Lab
 can locate objects in the base frame from wherever the arm is. For the pen we also fit a line to
 get its direction and width. YOLO-World doesn't know an AirPods case, so we also look for white
 blobs whose footprint on the desk is the case's size; then the arm looks straight down on it and
-takes its centre and long side from the outline. The charger (for now a phone) is found by name.
+takes its centre and long side from the outline. The charger, a black puck, is asked for as
+"black disc": "wireless charger" scores a phone higher than the charger.
 
 ## Push stroke
 

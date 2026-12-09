@@ -17,7 +17,7 @@ Objectives:
   and repeated repositioning.
 
 Demos: find a pen on the desk and drop it into a bowl anywhere along the rail; put an AirPods
-case on the wireless charger (a phone stands in for it for now).
+case on the wireless charger.
 
 ## Code structure
 

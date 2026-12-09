@@ -280,8 +280,9 @@ class Fetch:
         seen = self.look(pose, yaw)
         boxes = self.detect(seen[0], self.cfg.get('names', {}).get(label, [label])) if seen else []
         # The detector's floor is low for pens; a container is big and plain, and below this it
-        # has picked up things across the room as the phone standing in for the charger.
-        boxes = [b for b in boxes if b['conf'] >= self.cfg['container_conf']]
+        # has picked up things across the room as the phone that stood in for the charger.
+        floor = self.container(label).get('conf', self.cfg['container_conf'])
+        boxes = [b for b in boxes if b['conf'] >= floor]
         if not boxes:
             return None
         x1, y1, x2, y2 = boxes[0]['box']
@@ -289,7 +290,7 @@ class Fetch:
         middle = self.on_table(boxes[0]['center'], seen[1], height=height)
         if min(x1, y1) < 3 or x2 > 316 or y2 > 236:
             # Cut off by the frame, so its middle is a guess: look again from nearer, aimed at the
-            # guess (the phone standing in for the charger, 18 cm out, was cut off at the corner
+            # guess (the phone that stood in for the charger, 18 cm out, was cut off at the corner
             # of LOOK_NEAR). Straight down from high enough to see all of it is out of reach.
             if again or middle is None:
                 return None
