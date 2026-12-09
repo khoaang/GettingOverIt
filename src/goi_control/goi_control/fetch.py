@@ -954,12 +954,12 @@ class Fetch:
         raise Abort(f'still out of reach after {self.cfg["max_hops"]} set-downs')
 
     @contextlib.contextmanager
-    def raised(self, height):
+    def raised(self, height, grasp_up=0.0):
         """Within this, the object is taken to sit `height` m above the desk (on the charger):
         seen from the side, 1 cm of height is up to 1 cm across the desk, and the fingers would
-        press on the charger."""
+        press on the charger. It is grasped `grasp_up` m higher still."""
         z = self.item.grasp_z
-        self.item.raised, self.item.grasp_z = height, z + height
+        self.item.raised, self.item.grasp_z = height, z + height + grasp_up
         try:
             yield
         finally:
@@ -1088,7 +1088,8 @@ class Fetch:
             # Charging wants it within about a centimetre of the middle (asked for, 2026-12-08).
             self.corrections += 1
             self.log(f'on the {self.onto} but {off * 100:.1f} cm from its middle: setting it down again')
-            with self.raised(info['height']):
+            # A little higher: off the charger, steeply, it sometimes went in too deep.
+            with self.raised(info['height'], grasp_up=self.cfg['regrasp_up']):
                 self.pick(found)
             return False
         self.log(f'not on the {self.onto}' + ('' if off is None else f': {off * 100:.0f} cm off'))
