@@ -25,6 +25,7 @@ Where each thing was last seen is kept between runs (memory.py).
 import argparse
 import collections
 import glob
+import itertools
 import json
 import math
 import os
@@ -40,7 +41,7 @@ from arm_driver.reachability import easiest, ik_fenced, reachable, strain
 from std_msgs.msg import Float64
 from goi_perception import config
 from goi_perception.rail import Rail, base_to_desk, desk_to_base
-from goi_perception.wrist_cam import Eye, WristCam
+from goi_perception.wrist_cam import Eye, WristCam, dark_outline, fit_circle
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 from goi_control.memory import recall, remember
@@ -536,9 +537,7 @@ class Fetch:
         place, z = self.goal
         if getattr(self, '_done_from', (None,))[0] != self.goal:
             rails = np.round(np.arange(self.rail.s_min, self.rail.s_max + 1e-9, 0.01), 3)
-            # Not from the edge of reach: dropping at full stretch is shaky.
-            ok = {r for r in rails if self.reaches(*self.in_base(place, r), z)
-                  and math.hypot(*self.in_base(place, r)) <= self.cfg['drop_reach']}
+            ok = {r for r in rails if self.drops_at(self.in_base(place, r), z)}
             tol = int(round(self.cfg['tolerance'] * 100))
             inside = [r for r in rails if all(round(r + i / 100, 3) in ok for i in range(-tol, tol + 1)
                                               if self.rail.s_min <= r + i / 100 <= self.rail.s_max)]
@@ -549,11 +548,96 @@ class Fetch:
             return c['strain_weight'] * self.strain(*self.in_base(place, s), z, steep=z < c['table_z'] + 0.05)
         return c['hop_cost'] + left * (1 + c['hop_cost'] / c['hop_gain'])
 
-    def done_here(self):
-        """Whether the goal can be put from where the base is, without full stretch."""
-        place, z = self.goal
-        goal = self.in_base(place)
+    def drops_at(self, goal, z):
+        """Whether the object can be put at base-frame `goal`, at height z: not at full stretch
+        (dropping there is shaky)."""
         return self.reaches(*goal, z) and math.hypot(*goal) <= self.cfg['drop_reach']
+
+    def done_here(self):
+        """Whether the goal can be put from where the base is."""
+        place, z = self.goal
+        return self.drops_at(self.in_base(place), z)
+
+    def aim_onto(self, place):
+        """Desk xy of the middle of the flat thing being put onto (the charger, a dark disc), from a
+        close look at where it is thought to be (`place`, desk), or `place` if it isn't made out.
+        Its outline is put on the plane of its top and a circle its size fitted there: the
+        detector's box, seen from 20 cm and more, was 2-7 cm off from one run to the next. Looked
+        at from where the base stands to let go, the rail position's error drops out too.
+        (Straight down is out of reach: 65-74 deg down is as steep as the camera gets.)"""
+        info = self.container(self.onto)
+        disc = info.get('radius')
+        if disc is None:
+            return place
+        top = self.cfg['table_z'] + info['height']
+        found = False
+        for _ in range(2):          # the second look is aimed at what the first one found
+            seen = self.look_at_disc(self.in_base(place), top, disc)
+            if seen is None:
+                break
+            img, q, near, rad_px = seen
+            pts = dark_outline(img, near, rad_px)
+            pts = pts[pts[:, 1] < self.cfg['held_below']] if len(pts) else pts
+            on_desk = [self.on_table(tuple(p), q, height=top - self.cfg['table_z']) for p in pts]
+            fit = fit_circle([p for p in on_desk if p is not None], disc, 0.004)
+            # A third of its outline at least, and not far from the first sighting.
+            if fit is None or fit[2] < 0.33 * len(pts) or fit[2] < 25:
+                break
+            desk = self.in_desk(fit[0])
+            if math.dist(desk, place) > self.cfg['aim_max']:
+                self.log(f'a dark disc {math.dist(desk, place) * 100:.0f} cm from the {self.onto}: not it')
+                break
+            u, v = near
+            self.mark([(u - rad_px, v - rad_px, u + rad_px, v + rad_px, self.onto)])
+            self.log(f'{self.onto} close up at desk ({desk[0] * 100:.1f}, {desk[1] * 100:.1f}) cm, '
+                     f'{math.dist(desk, place) * 100:.1f} cm from where it was thought to be; '
+                     f'radius {fit[1] * 100:.1f} cm')
+            found, moved, place = True, math.dist(desk, place), desk
+            remember(self.onto, at=desk)
+            if moved < 0.01:
+                break
+        if not found:
+            self.log(f"couldn't make out the {self.onto} close up; going by the first sighting")
+        return place
+
+    def look_at_disc(self, at, top, radius):
+        """Look at a disc at base-frame `at` from the steepest pose that has most of it in view,
+        above where a held object hangs: (image, joints, its expected middle and radius in
+        pixels), or None if no pose does."""
+        x, y = at
+        r, yaw = math.hypot(x, y), math.atan2(y, x)
+        best = None
+        for fr, z, pitch in itertools.product(np.arange(0.06, r + 0.01, 0.01), np.arange(0.08, 0.20, 0.02),
+                                              (-90, -75, -60)):
+                j = solve(fr * math.cos(yaw), fr * math.sin(yaw), z, math.radians(pitch))
+                if j is None:
+                    continue
+                j['wrist_roll'] = 0.0
+                origin, right, down, ahead = self.eye.frame(j)
+                to = np.array([x, y, top]) - origin
+                depth = float(to @ ahead)
+                if depth < 0.08:
+                    continue
+                u = self.eye.cx + self.eye.fx * float(to @ right) / depth
+                v = self.eye.cy + self.eye.fx * float(to @ down) / depth
+                rad = self.eye.fx * radius / depth
+                # Most of its outline in view and clear of the held object: the fit takes part of it.
+                if u - 0.8 * rad < 0 or u + 0.8 * rad > 320 or v - 0.8 * rad < 0 \
+                        or v + 0.3 * rad > self.cfg['held_below']:
+                    continue
+                if best is None or ahead[2] < best[0]:
+                    best = (ahead[2], (fr, z, math.radians(pitch)))
+        if best is None:
+            return None
+        seen = self.look(best[1], yaw)
+        if seen is None:
+            return None
+        img, q = seen
+        origin, right, down, ahead = self.eye.frame(q)
+        to = np.array([x, y, top]) - origin
+        depth = float(to @ ahead)
+        near = (self.eye.cx + self.eye.fx * float(to @ right) / depth, self.eye.cy + self.eye.fx * float(to @ down) / depth)
+        return img, q, near, self.eye.fx * radius / depth
 
     def stance(self, desk, turn):
         """Rail position to grasp the object from, the cheapest by base travel, the strain of the
@@ -568,24 +652,34 @@ class Fetch:
                 pass        # nowhere lined up will do: the best it can do will have to do
         return self._stance(desk, turn, None)
 
+    def grasp_from(self, desk, s, turn, max_off):
+        """(strain, how far askew) of grasping the object at desk xy, turned `turn`, from rail
+        position s; None if it can't be grasped from there. The one test of where a grasp works:
+        stance picks by it, and next_drop sets down only where it will pass."""
+        x, y = self.in_base(desk, s)
+        pick = self.strain(x, y, self.item.grasp_z)
+        if pick is None or not self.see_from() <= math.hypot(x, y) <= self.cfg['pick_reach']:
+            return None
+        if max_off is not None and abs(y) > max_off:
+            return None
+        # The base stops within about half the tolerance: the grasp has to work there too.
+        m = self.cfg['tolerance'] / 2
+        if any(self.reachable(*self.in_base(desk, s + d), self.item.grasp_z, comfort=False) is None for d in (-m, m)):
+            return None
+        off = self.askew(x, y, turn)
+        # Something boxy grasped too far askew is grasped the long way: the wrist can't roll
+        # far enough (2026-12-07, the AirPods case from 15 cm to the side). Not at all, then.
+        if off > self.item.max_skew and getattr(self.item, 'max_off', None) is not None:
+            return None
+        return pick, off
+
     def _stance(self, desk, turn, max_off):
         best, here, w = None, None, self.cfg['strain_weight']
         for s in sorted({*self.rail_steps(), self.s}):
-            x, y = self.in_base(desk, s)
-            pick = self.strain(x, y, self.item.grasp_z)
-            if pick is None or not self.see_from() <= math.hypot(x, y) <= self.cfg['pick_reach']:
+            grasp = self.grasp_from(desk, s, turn, max_off)
+            if grasp is None:
                 continue
-            if max_off is not None and abs(y) > max_off:
-                continue
-            # The base stops within about half the tolerance: the grasp has to work there too.
-            m = self.cfg['tolerance'] / 2
-            if any(self.reachable(*self.in_base(desk, s + d), self.item.grasp_z, comfort=False) is None for d in (-m, m)):
-                continue
-            off = self.askew(x, y, turn)
-            # Something boxy grasped too far askew is grasped the long way: the wrist can't roll
-            # far enough (2026-12-07, the AirPods case from 15 cm to the side). Not at all, then.
-            if off > self.item.max_skew and getattr(self.item, 'max_off', None) is not None:
-                continue
+            pick, off = grasp
             cost = abs(s - self.s) + w * pick
             if off > self.item.max_skew:
                 cost += 10 * off
@@ -676,6 +770,7 @@ class Fetch:
             self.arm.to_rest()
             raise Missed('slipped out on lifting')
         self.holding = True
+        self.picked_from = self.in_desk((x, y))
         self.grip_limit = min(contact + 0.1, held_below)     # closed past this: it has been dropped
         remember(self.item.name, at=None)
 
@@ -736,6 +831,8 @@ class Fetch:
         from there (to_go). A pen is set down lined up with the arm, so it has to be picked up
         from where it doesn't look too far askew."""
         place = self.goal[0]
+        now = math.dist(self.picked_from, place) if getattr(self, 'picked_from', None) is not None \
+            else math.dist(self.in_desk((0.2, 0.0)), place)
         w, rails = self.cfg['strain_weight'], np.arange(self.rail.s_min, self.rail.s_max + 1e-9, 0.01)
         set_z, best = self.item.grasp_z + 0.01, None
         # Something picked up lined up with the base (max_off) has to be set down far enough out
@@ -750,13 +847,17 @@ class Fetch:
                 if x < self.cfg['drop_min_x'] or math.dist(desk, place) < self.cfg['drop_clear'] \
                         or not self.reaches(x, y, set_z) or x < min_x:
                     continue
+                # Every set-down gets it closer to the goal, by a fair step (asked for, 2026-12-08).
+                if math.dist(desk, place) > now - self.cfg['hop_min']:
+                    continue
                 put = self.strain(x, y, set_z, comfort=True)
                 for s in rails:
-                    bx, by = self.in_base(desk, s)
-                    pick = self.strain(bx, by, self.item.grasp_z)
-                    if pick is None or math.hypot(bx, by) < self.see_from() \
-                            or self.askew(bx, by, yaw) > self.item.max_skew or (min_x and abs(by) > self.item.max_off):
+                    # Picked up again only from where stance would: chosen with a looser test, a
+                    # set-down spot had no stance to pick it up from, and the run ended (2026-12-08).
+                    grasp = self.grasp_from(desk, s, yaw, self.item.max_off if min_x else None)
+                    if grasp is None or grasp[1] > self.item.max_skew:
                         continue
+                    pick = grasp[0]
                     cost = abs(s - self.s) + w * (put + pick) + self.to_go(s)
                     if best is None or cost < best[0]:
                         best = (cost, desk, yaw)
@@ -776,6 +877,10 @@ class Fetch:
                 goal = self.in_base(place)
             try:
                 if self.done_here():
+                    if self.onto:
+                        place = self.aim_onto(place)
+                        self.goal = (tuple(place), z)
+                        goal = self.in_base(place)
                     self.put_here(*goal, drop_from=drop_from)
                     if self.onto and not self.landed(goal):
                         continue

@@ -72,6 +72,10 @@ tick = Timer(Timer.TIMER0, Timer.CHANNEL0, mode=Timer.MODE_PERIODIC, period=150,
 
 class WristCam:
     def __init__(self, port, boot_wait=6.0, live=True):
+        self.port, self.live = port, live
+        self._connect(port, boot_wait, live)
+
+    def _connect(self, port, boot_wait=6.0, live=True):
         s = self.ser = serial.Serial()
         s.port = port
         s.baudrate, s.timeout = 115200, 0.2
@@ -109,8 +113,34 @@ class WristCam:
         return data
 
     def photo(self, quality=80):
-        """One picture: a line with its length and checksum, then that many bytes of JPEG. One
-        that arrives short or damaged (about 1 in 50) is asked for again."""
+        """One picture. One that arrives short or damaged (about 1 in 50) is asked for again; if
+        none comes, the K210 is interrupted back to its prompt, and failing that reconnected
+        (which reboots it): once, mid-run, it stopped sending and the run ended (2026-12-08)."""
+        for fix in (None, self._interrupt, self._reconnect):
+            if fix is not None:
+                try:
+                    fix()
+                except (OSError, RuntimeError, serial.SerialException):
+                    continue
+            img = self._photo(quality)
+            if img is not None:
+                return img
+        raise RuntimeError('no picture from the K210')
+
+    def _interrupt(self):
+        self.ser.write(b'\x03\x03')
+        self._read(1.0, until=b'>>> ')
+
+    def _reconnect(self):
+        try:
+            self.ser.close()
+        except (OSError, serial.SerialException):
+            pass
+        self._connect(self.port, live=self.live)
+
+    def _photo(self, quality):
+        """A line with the picture's length and checksum, then that many bytes of JPEG; None
+        after three tries."""
         for _ in range(3):
             self.ser.reset_input_buffer()
             self.ser.write(b'shot(%d)\r' % quality)
@@ -127,7 +157,7 @@ class WristCam:
                 if img is not None:
                     return img
             time.sleep(0.3)
-        raise RuntimeError('no picture from the K210')
+        return None
 
     def mark(self, boxes):
         """Draw boxes on the K210's live view for a few seconds: [(x1, y1, x2, y2, text)] in
@@ -226,6 +256,68 @@ def find_rod(img, box, pad=6):
             (u1, v1), (u2, v2), thickness = rod
             return (u1 + x1, v1 + y1), (u2 + x1, v2 + y1), thickness
     return None
+
+
+def dark_outline(img, near, radius):
+    """Outline points (pixels) of the dark blob nearest pixel `near`, within a window 2 `radius`
+    px around it, without the parts along the window's or picture's edge (they are cut, not the
+    blob's own edge). Empty if there is nothing there about the size of a disc that `radius`."""
+    h, w = img.shape[:2]
+    x1, y1 = max(int(near[0] - 2 * radius), 0), max(int(near[1] - 2 * radius), 0)
+    x2, y2 = min(int(near[0] + 2 * radius), w), min(int(near[1] + 2 * radius), h)
+    if x2 - x1 < radius or y2 - y1 < radius:
+        return np.zeros((0, 2))
+    v = cv2.cvtColor(cv2.GaussianBlur(img, (5, 5), 0), cv2.COLOR_BGR2HSV)[y1:y2, x1:x2, 2]
+    _, dark = cv2.threshold(v, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+    dark = cv2.morphologyEx(dark, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+    dark = cv2.morphologyEx(dark, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
+    best = None
+    for c in cv2.findContours(dark, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[-2]:
+        if cv2.contourArea(c) < 0.3 * math.pi * radius ** 2:
+            continue
+        pts = c.reshape(-1, 2).astype(float) + [x1, y1]
+        d = cv2.pointPolygonTest(c, (float(near[0] - x1), float(near[1] - y1)), True)
+        if best is None or d > best[0]:
+            best = (d, pts)
+    if best is None:
+        return np.zeros((0, 2))
+    pts = best[1]
+    edge = (pts[:, 0] <= max(x1, 1) + 1) | (pts[:, 0] >= min(x2, w - 1) - 2) | \
+           (pts[:, 1] <= max(y1, 1) + 1) | (pts[:, 1] >= min(y2, h - 1) - 2)
+    return pts[~edge]
+
+
+def fit_circle(pts, radius, tol, tries=200):
+    """(centre, radius, points on it) of the circle of about `radius` (within 25%) that most of
+    `pts` lie on (within `tol`), refitted to those; None if there is none. Circles through three
+    points at a time: something dark beside a disc (the wood past the mat's edge) merges into its
+    outline, and the least-squares circle through all of it is pulled off."""
+    pts = np.asarray(pts, float)
+    if len(pts) < 10:
+        return None
+    rng, good = np.random.default_rng(0), None
+    for _ in range(tries):
+        c = _circle(pts[rng.choice(len(pts), 3, replace=False)])
+        if c is None or not 0.75 * radius < c[2] < 1.25 * radius:
+            continue
+        on = np.abs(np.hypot(pts[:, 0] - c[0], pts[:, 1] - c[1]) - c[2]) < tol
+        if good is None or on.sum() > good.sum():
+            good = on
+    if good is None or good.sum() < 10:
+        return None
+    c = _circle(pts[good])
+    if c is None or not 0.75 * radius < c[2] < 1.25 * radius:
+        return None
+    return np.array(c[:2]), c[2], int(good.sum())
+
+
+def _circle(pts):
+    """(u, v, r) of the least-squares circle through points, or None if they are in a line."""
+    a = np.c_[2 * pts, np.ones(len(pts))]
+    if np.linalg.matrix_rank(a) < 3:
+        return None
+    (u, v, kk), *_ = np.linalg.lstsq(a, (pts ** 2).sum(1), rcond=None)
+    return float(u), float(v), math.sqrt(max(kk + u * u + v * v, 0.0))
 
 
 def find_block(img, near, area, window=80):

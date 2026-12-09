@@ -46,11 +46,19 @@ takes its centre and long side from the outline. The charger, a black puck, is a
   (Lab 7). For our arm det J = r L2 L3 sin(elbow), and we use the elbow factor |sin(elbow)|.
 - Transport: if the bowl is out of reach, we set the pen down part of the way, move the base, and
   pick the pen up again. Each spot and rail position is scored by base travel, manipulability,
-  and how much is left to do from there.
+  and how much is left to do from there. Every set-down must be at least 5 cm closer to the goal
+  than where the object was picked up, and only where the pick-up planner will accept it.
 - Grasp: the base lines up roughly with the pen and the wrist rolls the rest. The AirPods case is
   grasped with the base lined up so it is nearly straight ahead: the arm then reaches it 65-80 deg
   down and the wrist can roll the fingers square across its narrow side. From the side, at 45 deg,
   the grasp missed. It is let go 1 cm above the charger rather than pressed onto it.
+- Aiming at the charger: just before letting go, from where the base stands, the arm looks at the
+  charger from the steepest pose that keeps it clear of the held case (65-75 deg down; the camera
+  can't reach straight down). The dark outline is projected onto the plane of the charger's top and
+  a circle of its radius is fitted with RANSAC. Two looks agreed to 3 mm. The detector's box
+  scattered 2-7 cm between runs, and the drop also absorbed any error in the rail position.
+- Faults: if the K210 stops sending pictures, it is interrupted back to its prompt, then
+  reconnected.
 
 ## Throw
 

@@ -97,11 +97,15 @@ class Block:
         self.grip_at, self.grip_tol = -0.43, 0.12
 
     def see(self, fetch, img, q):
-        boxes = fetch.detect(img, self.labels)
+        # The detector also calls the black charger an earbuds case: a box with a dark middle isn't
+        # the (white) case. With the case on the charger it boxes both, cut off at the picture's
+        # edge, 4 cm off; so the white outline, when there is one, says where it is.
+        boxes = [b for b in fetch.detect(img, self.labels) if bright_middle(img, b['center'])]
         white = self.white_one(fetch, img, q)
-        rough = fetch.on_table(boxes[0]['center'], q, self.height / 2) if boxes else None
-        if rough is None and white is not None:
+        if white is not None:
             rough = white[0]
+        else:
+            rough = fetch.on_table(boxes[0]['center'], q, self.height / 2) if boxes else None
         if rough is None:
             return None
         r, yaw = math.hypot(*rough), math.atan2(rough[1], rough[0])
@@ -151,6 +155,14 @@ class Block:
         if centre is None or a is None or b is None:
             return None
         return float(centre[0]), float(centre[1]), (math.atan2(*(b - a)[::-1]) + self.turn) % math.pi
+
+
+def bright_middle(img, uv, half=8, v_min=160):
+    """Whether the middle of a detector's box is bright: the white case's box is (V 184-255), the
+    black charger's isn't (93-129)."""
+    u, v = int(uv[0]), int(uv[1])
+    patch = img[max(v - half, 0):v + half, max(u - half, 0):u + half]
+    return patch.size > 0 and float(np.median(cv2.cvtColor(patch, cv2.COLOR_BGR2HSV)[..., 2])) >= v_min
 
 
 class Ball:

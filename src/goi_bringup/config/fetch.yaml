@@ -25,7 +25,7 @@ containers:
   hand: {height: 0.03, moves: true}
   # fetch --onto: let go just above it. Its own score floor: "black disc" scored the charger
   # 0.07-0.36 and nothing else above 0.05 in 650 wrist-camera pictures (2026-12-08).
-  charger: {height: 0.01, moves: false, conf: 0.06}
+  charger: {height: 0.01, moves: false, conf: 0.06, radius: 0.04}   # radius of its dark face (the rim is lighter), fitted at 3.9 cm
 # Boxy things to pick up, by name: what to ask the detector for, their size lying flat (m), and
 # how far to turn the grasp from the usual one (deg). At 0 the fingers close across the narrow side.
 things:
@@ -84,6 +84,13 @@ strain_weight: 0.2
 hop_cost: 0.3
 hop_gain: 0.15
 max_hops: 4
+hop_min: 0.05        # m: each set-down on the way puts it at least this much closer to the goal
+# Setting down onto something (the charger): first a close look at it from where the base stands
+# to let go (from 24 cm out, going by the first sighting, the case landed 3 cm from the middle,
+# 2026-12-08). The held object hangs in the picture below row held_below; a disc further than
+# aim_max from the first sighting is something else.
+held_below: 170
+aim_max: 0.08
 landed_tol: 0.05     # let go on a flat thing (charger): it is there if seen within this of its middle
 # Carrying: the object is never set down within this of the place point (it could land on the
 # bowl's rim).
