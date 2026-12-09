@@ -29,6 +29,9 @@ from arm_driver.reachability import ik_fenced as solve_exact
 D = math.radians
 GRIPPER_OPEN = -1.2566
 GRIPPER_CLOSED = 0.4      # past an empty-gripper close; the servo just stops on an object
+# The firmware's power-on pose, in servo units (500 = middle, 0.24 deg per unit).
+HOME = {name: (units - 500) * math.radians(0.24) for name, units in
+        dict(base=500, shoulder=408, elbow=129, wrist_pitch=177).items()}
 REST = (0.14, 0.0, 0.18, D(-45))   # compact park pose, clear of the desk and the sonar's beam
 CARRY_Z = 0.12            # fingertip height for sideways moves
 STEP_MS = 150             # Cartesian paths are sampled this far apart; the board interpolates
@@ -186,9 +189,10 @@ class Arm:
 
     # --- composites -------------------------------------------------------
     def home(self, ms=None):
-        """Joint-space move to where the board puts the arm at power-on: every joint at its middle,
-        straight up. The gripper is left as it is (it may be holding something)."""
-        self.move(ms, base=0.0, shoulder=0.0, elbow=0.0, wrist_pitch=0.0, wrist_roll=0.0)
+        """Joint-space move to where the board puts the arm at power-on (firmware Config.h,
+        SERVOn_RESET_DUTY), curled forward over the desk. The gripper is left as it is (it may be
+        holding something)."""
+        self.move(ms, wrist_roll=0.0, **HOME)
 
     def to_rest(self, ms=None):
         """Joint-space move to the compact rest pose, wrist square (safe from anywhere, incl.
