@@ -1121,6 +1121,14 @@ class Fetch:
         if rail_target_for((*place, z), self.rail, self.s) is None:
             raise Abort('no rail position reaches the place point')
         self.goal = (tuple(place), z)
+        if onto and not self.holding:
+            # Already on it and charging (the ring glows green): leave it be.
+            charging, _ = self.offset_on(self.in_base(place))
+            if charging:
+                self.log(f'the {self.item.name} is already on the {onto}, charging')
+                remember(self.item.name, at=tuple(place))
+                self.arm.to_rest()
+                return
         if not self.holding:
             self.pick(self.find())
         self.carry(drop_from)

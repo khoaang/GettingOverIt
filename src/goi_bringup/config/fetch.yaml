@@ -25,7 +25,7 @@ containers:
   hand: {height: 0.03, moves: true}
   # fetch --onto: let go just above it. Its own score floor: "black disc" scored the charger
   # 0.07-0.36 and nothing else above 0.05 in 650 wrist-camera pictures (2026-12-08).
-  charger: {height: 0.01, moves: false, conf: 0.06, radius: 0.04}   # radius of its dark face (the rim is lighter), fitted at 3.9 cm
+  charger: {height: 0.012, moves: false, conf: 0.06, radius: 0.04}   # radius of its dark face (the rim is lighter), fitted at 3.9 cm
 # Boxy things to pick up, by name: what to ask the detector for, their size lying flat (m), and
 # how far to turn the grasp from the usual one (deg). At 0 the fingers close across the narrow side.
 things:

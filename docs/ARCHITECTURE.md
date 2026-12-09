@@ -67,11 +67,14 @@ takes its centre and long side from the outline. The charger, a black puck, is a
   charger and a margin round it in view, since the case can stick out past its rim; if that
   picture gives nothing, the ordinary look toward it is tried. The charger's ring glowing green
   means it is charging: that ends it, wherever the case sits (the glow also hides the rim).
+  A run that starts with the case not in the gripper looks at the charger first: if it already
+  glows, the case is left where it is.
 - Nudge: 0.8-3 cm off, the closed fingertips come down beside the case on the side away from the
   middle, about 1.5 cm up its side (plus a centimetre for the arm's sag there), and push it the offset across; then it looks again (up to two
   pushes). The fingertip lands only to about a centimetre, so a push can go short or long; the
   look after each takes care of that. Still off, or more than 3 cm off, the case is picked up and
-  set down again (at most twice), aimed the other way by the offset so far. That offset is
+  set down again (at most twice), aimed the other way by the offset so far, and grasped 5 mm
+  above its middle (steeply, it sometimes went in too deep). That offset is
   remembered for the next run's first drop: it is much the same every time (the arm sags).
 - Letting go on the charger: held at the tilt it was gripped at, 3 mm above the charger, fingers
   opened slowly and still a moment before lifting. Tilted the other way and let go from 1 cm, it
