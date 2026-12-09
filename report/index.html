@@ -21,6 +21,7 @@
     .mods b { display: block; font-family: monospace; }
     .sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: .4rem; font-size: .85rem; }
     .sides .layer { margin-bottom: 0; }
+    .parts img { width: 100%; height: 14rem; object-fit: contain; background: #f4f6f8; }
   </style>
 </head>
 <body>
@@ -104,12 +105,55 @@
       </figure>
     </div>
   </div>
+  <h3>Parts we made</h3>
+  <p>The arm and the rail are bought. These are the plates and fittings we designed for them: the plates that hold the rail together, the plate the arm bolts to, and holders for the cable that follows the carriage.</p>
+  <div class="columns parts">
+    <div class="column">
+      <figure>
+        <img src="media/cad_conn.png" alt="A flat connector plate with an open middle and mounting holes along both short ends.">
+        <figcaption>Connector plate. It spans the two sides of the rail and leaves the channel open.</figcaption>
+      </figure>
+    </div>
+    <div class="column">
+      <figure>
+        <img src="media/cad_endp.png" alt="A flat end plate with three mounting holes along the bottom edge.">
+        <figcaption>End plate. It stands at the end of the rail, which is the surface the ultrasonic sensor measures.</figcaption>
+      </figure>
+    </div>
+    <div class="column">
+      <figure>
+        <img src="media/cad_base.png" alt="A hexagonal base plate with counterbored mounting holes.">
+        <figcaption>Base plate. The arm bolts to this, and this sits on the carriage.</figcaption>
+      </figure>
+    </div>
+  </div>
+  <div class="columns parts">
+    <div class="column">
+      <figure>
+        <img src="media/cad_spacer.png" alt="A spacer block with two slots and two small clips on top.">
+        <figcaption>Spacer. It sets the arm's height above the carriage.</figcaption>
+      </figure>
+    </div>
+    <div class="column">
+      <figure>
+        <img src="media/cad_spoolh.png" alt="A two-level bracket that holds a spool between its plates.">
+        <figcaption>Spool holder. The cable that follows the carriage winds on a spool held here.</figcaption>
+      </figure>
+    </div>
+    <div class="column">
+      <figure>
+        <img src="media/cad_stringh.png" alt="A clamp with round grooves and a serrated grip for a cable.">
+        <figcaption>String holder. It clamps that cable so it doesn't pull on the arm.</figcaption>
+      </figure>
+    </div>
+  </div>
   <p>Parts:</p>
   <ul>
     <li>Hiwonder LeArm AI: five joints and a gripper on bus servos, with an ESP32 control board</li>
     <li>Hiwonder K210 (WonderMV) camera, on the wrist</li>
     <li>Hiwonder ultrasonic sensor (I2C), on the base</li>
     <li>Passive linear rail, 79 cm long and 14 cm wide, with a 12 cm carriage for the arm's base</li>
+    <li>Plates and fittings we made: rail connector, end plate, arm base plate, spacer, spool holder, and string holder</li>
     <li>Laptop with a GPU, running ROS 2 Foxy and the detector</li>
   </ul>
 
