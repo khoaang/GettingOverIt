@@ -34,6 +34,7 @@
     <a class="button is-dark is-rounded" href="media/demo.mp4">Video</a>
     <a class="button is-dark is-rounded" href="https://docs.google.com/presentation/d/16jAkr-2hscGnNRqAIE3B_YN0l7H66oYcu7GKDqIHmnk/edit">Slides</a>
   </p>
+  <p class="mt-4"><a href="#intro">Introduction</a> &middot; <a href="#design">Design</a> &middot; <a href="#implementation">Implementation</a> &middot; <a href="#results">Results</a> &middot; <a href="#conclusion">Conclusion</a> &middot; <a href="#team">Team</a> &middot; <a href="#materials">Additional materials</a></p>
 </section>
 
 <section class="section pt-0">
@@ -44,7 +45,7 @@
     <figcaption>AirPods case to the charger.</figcaption>
   </figure>
 
-  <h2>1. Introduction</h2>
+  <h2 id="intro">1. Introduction</h2>
   <p>A desk arm can only reach about 30cm. We placed a Hiwonder LeArm onto an unpowered rail along the edge of the desk and got it to move itself – i.e. close the gripper, press it into the desk and push so that the carriage goes the other way. Then the same gripper picks things up. Our demo is to find a pen and put it into a bowl (which might be right at the end of the 79cm rail). If the bowl is out of reach then the arm puts the pen down nearer the bowl, moves and picks it up again (as it cannot hold the pen and push at once).</p>
   <p>Later on we added a second task (the one in the video) – find an AirPods case and put it on a wireless charger, close enough to the middle that it actually charges.</p>
 
@@ -55,7 +56,7 @@
   <p>What we were particularly infatuated with was the idea that the gripper has to do two jobs. While the arm is pushing, it can't hold anything. This makes the planning a bit more interesting: where should you put the object down before moving, so that it is easy to grab again later? The rail also has no motor and no encoder, which means the robot needs to sense where it is along the rail externally. It would be easy to motorize it, but then it loses the charm, and the challenge of constrained hardware.</p>
   <p>The same idea could be useful wherever a cheap fixed arm needs a bigger workspace without paying for a powered axis: a lab bench, an assembly station or a kitchen counter, or an arm that pulls itself along a rail or truss where a drive motor would add weight and cost.</p>
 
-  <h2>2. Design</h2>
+  <h2 id="design">2. Design</h2>
   <h3>Design criteria</h3>
   <ul>
     <li>Move along the rail using only the arm's own servos, and stop within 4 cm of the target (close enough for everything that follows to work).</li>
@@ -80,7 +81,7 @@
   <p><b>Durability.</b> Pressing the gripper into the desk loads the servos, and the base servo already stops short under that load. We keep the arm slow and penalize poses near full extension, where the servos work hardest.</p>
   <p><b>Efficiency.</b> This is the main thing we gave up. A motorized rail would cross the desk in a few seconds; ours takes over a minute for a full delivery. In return there is no extra actuator to buy, power or control.</p>
 
-  <h2>3. Implementation</h2>
+  <h2 id="implementation">3. Implementation</h2>
   <h3>Hardware</h3>
   <p>The LeArm has 5 joints and a gripper on bus servos driven by an ESP32 board. The Hiwonder K210 camera is on the wrist and the ultrasonic sensor on the base pointing down the rail. The rail has an open channel (10cm wide) in the middle with a crossbar halfway along – this is where the arm pushes.</p>
   <p>We altered the Hiwonder board firmware in two ways – play back a full trajectory on the board (Catmull-Rom splined at 50Hz) and read the sonar via I2C. Everything else (the driver, kinematics, planning, and vision) is our code.</p>
@@ -229,7 +230,6 @@
   <h3>Sensing</h3>
   <p>The rail position is a calibrated offset less the distance to the end of the rail (from the ultrasonic sensor). We take the median over 0.3s twice and wait till the arm is out of the beam (otherwise we might be reading the arm’s own wrist).</p>
   <p>The K210 takes a 320x240 picture and YOLO-World on a laptop GPU will return a box for “pen” or “bowl”. We turn the pixel into a ray (with the camera model) and intersect it with the desk plane (using the FK of the arm – Labs 3 &amp; 6). So we get the position in the base frame regardless of the arm’s pose. For the pen we fit a line to the pixels within the box versus the background to get the direction and width of the pen (which tells us how much the gripper needs to close).</p>
-  <p>For the charger we fit a circle to its dark rim and measure where the case is relative to it, in the same picture – that way most of the error in the arm's pose cancels out. If the case is 0.8–3cm off, the arm closes the gripper, nudges it over and looks again. The charger's ring lights up green when it is charging, and the run stops there.</p>
   <div class="columns">
     <div class="column">
       <figure>
@@ -253,13 +253,13 @@
   <p>Push Stroke:</p>
   <ol>
     <li>Close the gripper into a pad and swing it up above the channel by the base.</li>
-    <li>Lower it down until it is about 6mm into the desk.</li>
-    <li>Sweep it 3-10cm along the rail (the pad stays where it is and the carriage goes the other way).</li>
+    <li>Lower it down until it is about 9mm into the desk (16mm when pulling).</li>
+    <li>Sweep it 5-10cm along the rail (the pad stays where it is and the carriage goes the other way).</li>
     <li>Raise it 3cm (enough to get over the crossbar) and bring it back.</li>
     <li>Read the sonar and see if another push is required.</li>
   </ol>
   <p>By pushing the pad away from the base the carriage will move 70-100% of the stroke but if the pad is pulled towards the base then it only moves about 50% (the tilted pad slides). Also any strokes which landed half on the edge of the crossbar would slip. So a stroke should either be all on or all off the crossbar. The ratio of travel to stroke is learned during a run (separately for push and pull).</p>
-  <p>The motion of the arm is timed by the joint that turns the most (which is 1.3 rad/s on average, and never above 1.8). There were two hardware issues that were quite difficult to track down. If a planned trajectory had more than 16 points, it came in too many packets, which would overflow the ESP's 256 byte buffer, causing it to fail. Also, under load the base servo wouldn't fully reach along the direction of the rail, which still is a slight issue but now is mitigated.</p>
+  <p>The motion of the arm is timed by the joint that turns the most (which is 2.9 rad/s on average, and never above 3.3). There were two hardware issues that were quite difficult to track down. If a planned trajectory had more than 16 points, it came in too many packets, which would overflow the ESP's 256 byte buffer, causing it to fail. Also, under load the base servo wouldn't fully reach along the direction of the rail, which still is a slight issue but now is mitigated.</p>
 
   <h3>A complete run</h3>
   <p>The driver is started with <code>ros2 launch goi_bringup robot.launch.py</code>, the detector with <code>host/detector_server.py</code>, and the task with <code>ros2 run goi_control fetch --pick pen --into bowl</code>. Then:</p>
@@ -273,7 +273,11 @@
     <li>Save where everything ended up, along with the photos and readings from the run.</li>
   </ol>
 
-  <h2>4. Results</h2>
+  <h3>The charger task</h3>
+  <p>This one is started with <code>ros2 run goi_control charge</code>. Finding the case and moving it along the rail work the same way as for the pen, but the drop has to be much more precise – the case has to be within about a centimetre of the middle of the charger to charge.</p>
+  <p>For the charger we fit a circle to its dark rim and measure where the case is relative to it, in the same picture – that way most of the error in the arm's pose cancels out. If the case is 0.8–3cm off, the arm closes the gripper, nudges it over and looks again. The charger's ring lights up green when it is charging, and the run stops there.</p>
+
+  <h2 id="results">4. Results</h2>
   <p>Every run saves the photos, detections, grasps and sonar readings and the time and max joint speed for each move. On 6 December all 25 grasp tries held the pen. The last version did the task in 85 seconds with one set-down (pen at one end of the desk, bowl at the other). The earlier versions took between 63 and 238 seconds.</p>
   <p>We still need to measure, from different start positions, the rail stop error against a tape measure, pick-up success and delivery success (with time per run).</p>
   <p>The video at the top of the page is a full run of the charger task. In our last four runs (8 December) the case ended up charging every time – three times on the first set-down, and once after a second set-down and two nudges. They took between 63 and 140 seconds. Here's another run from closer:</p>
@@ -283,13 +287,13 @@
   </figure>
   <!-- Add trial counts and measured errors here. -->
 
-  <h2>5. Conclusion</h2>
+  <h2 id="conclusion">5. Conclusion</h2>
   <p>The finished robot does what we set out to do: it moves itself along the rail with its gripper, knows where it is from the sonar, and gets a pen into a bowl that is further away than it can reach. We have not yet measured how well it meets the stopping tolerance or how often a full delivery succeeds, so those two criteria are still open.</p>
   <p>The difficulties were mostly in the hardware: strokes that slipped on the crossbar or when pulling, AprilTags that the wrist camera kept missing, trajectories that silently never started, and a base servo that falls short under load.</p>
   <p>There are some hacks. The base servo has a trim to make up for stopping short. Trajectories are capped at 16 points so they fit in one serial packet. Pull strokes only get about half their travel, and we plan around that instead of fixing it. The cost of a set-down is a number we tuned by hand.</p>
   <p>With more time we would measure the stopping error and success rates properly, put a rubber pad on the gripper so pull strokes grip as well as pushes, and find a way to carry the pen while moving so it doesn't have to be set down at all.</p>
 
-  <h2>6. Team</h2>
+  <h2 id="team">6. Team</h2>
   <p><b>Michael Li</b>, mechanical engineering and computer science. Robotics and computer vision; fabrication and software.<br>
   <b>Yucheng Yang</b>, mechanical engineering. Controls and automated robotic processes.<br>
   <b>Marco Ma</b>, mechanical engineering and EECS. Systems that combine hardware and software.<br>
@@ -300,7 +304,7 @@
     <figcaption>Waving goodbye.</figcaption>
   </figure>
 
-  <h2>7. Additional materials</h2>
+  <h2 id="materials">7. Additional materials</h2>
   <ul>
     <li><a href="https://github.com/khoaang/GettingOverIt">Code on GitHub</a>: the ROS 2 packages (<code>src/</code>), the <a href="https://github.com/khoaang/GettingOverIt/blob/main/src/goi_bringup/launch/robot.launch.py">launch file</a> and the <a href="https://github.com/khoaang/GettingOverIt/tree/main/src/goi_bringup/config">configuration</a></li>
     <li><a href="https://github.com/khoaang/GettingOverIt/tree/main/firmware">Firmware</a> for the ESP32 board, with the commands we added</li>
