@@ -110,7 +110,7 @@ nudge_speed: 0.8     # rad/s: pushing, slowly
 dance: true          # charge: arm up, gripper snapping, once it charges
 release_gap: 0.003   # m above a flat thing to let go: from 1 cm the case landed on an edge and slid
 corrections: 2       # times it is picked up off the charger and set down again to get it closer to the middle
-regrasp_up: 0.003    # m higher to grasp it off the charger: steeply, it sometimes went in too deep
+regrasp_up: 0.005    # m higher to grasp it off the charger: steeply, it sometimes went in too deep
 # Carrying: the object is never set down within this of the place point (it could land on the
 # bowl's rim).
 drop_reach: 0.26      # m: no final drop from farther out than this
