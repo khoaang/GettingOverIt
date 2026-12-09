@@ -113,16 +113,17 @@ class WristCam:
         return data
 
     def photo(self, quality=80):
-        """One picture. One that arrives short or damaged (about 1 in 50) is asked for again; if
-        none comes, the K210 is interrupted back to its prompt, and failing that reconnected
-        (which reboots it): once, mid-run, it stopped sending and the run ended (2026-12-08)."""
-        for fix in (None, self._interrupt, self._reconnect):
+        """One picture. If none comes, the K210 is interrupted back to its prompt straight away
+        (once it misses one it misses every one after, until interrupted: asking three times
+        first, the arm stood still 6.7 s, 2026-12-08), and failing that reconnected, which
+        reboots it."""
+        for fix, tries in ((None, 1), (self._interrupt, 3), (self._reconnect, 3)):
             if fix is not None:
                 try:
                     fix()
                 except (OSError, RuntimeError, serial.SerialException):
                     continue
-            img = self._photo(quality)
+            img = self._photo(quality, tries)
             if img is not None:
                 return img
         raise RuntimeError('no picture from the K210')
@@ -138,10 +139,10 @@ class WristCam:
             pass
         self._connect(self.port, live=self.live)
 
-    def _photo(self, quality):
+    def _photo(self, quality, tries):
         """A line with the picture's length and checksum, then that many bytes of JPEG; None
-        after three tries."""
-        for _ in range(3):
+        after `tries` tries. One that arrives damaged (about 1 in 50) is asked for again."""
+        for _ in range(tries):
             self.ser.reset_input_buffer()
             self.ser.write(b'shot(%d)\r' % quality)
             # A picture's first line comes within 0.5 s; one that hasn't in 1.2 never will (the

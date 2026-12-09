@@ -64,8 +64,8 @@ takes its centre and long side from the outline. The charger, a black puck, is a
   the arm looks; if the case is on the charger but more than 1.5 cm off, it is picked up and set
   down again, aimed afresh (at most twice). On the charger, the case is taken to sit 1 cm higher,
   both where it is seen and where it is gripped.
-- Faults: the K210 now and then ignores a request for a picture. It is asked again after 1.2 s,
-  then interrupted back to its prompt, then reconnected.
+- Faults: the K210 now and then stops sending pictures until it is interrupted. After one missed
+  picture (1.2 s) it is interrupted back to its prompt, then if need be reconnected.
 
 ## Throw
 

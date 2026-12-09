@@ -587,8 +587,9 @@ class Fetch:
             pts = pts[pts[:, 1] < self.cfg['held_below']] if len(pts) else pts
             on_desk = [self.on_table(tuple(p), q, height=top - self.cfg['table_z']) for p in pts]
             fit = fit_circle([p for p in on_desk if p is not None], disc, 0.004)
-            # A third of its outline at least, and not far from the first sighting.
-            if fit is None or fit[2] < 0.33 * len(pts) or fit[2] < 25:
+            # A quarter of its rim at least. Not a share of the outline: that takes in the cable and
+            # the wood past the mat, and a good fit had a third of it (2026-12-08).
+            if fit is None or fit[2] < max(25, 0.25 * 2 * math.pi * rad_px):
                 break
             desk = self.in_desk(fit[0])
             if math.dist(desk, place) > self.cfg['aim_max']:
