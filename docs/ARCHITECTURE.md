@@ -61,9 +61,22 @@ takes its centre and long side from the outline. The charger, a black puck, is a
   scattered 2-7 cm between runs, and the drop also absorbed any error in the rail position. White
   is left out of the threshold, so the held case doesn't hide the charger.
 - Centering: charging wants the case within about a centimetre of the middle. After letting go,
-  the arm looks; if the case is on the charger but more than 1.5 cm off, it is picked up and set
-  down again, aimed afresh (at most twice). On the charger, the case is taken to sit 1 cm higher,
-  both where it is seen and where it is gripped.
+  one picture shows both the charger's rim and the case, and the case's offset from the middle is
+  taken from that picture alone, so what the camera and arm get wrong mostly cancels (it repeats
+  to 1 mm). Measured from two separate looks it was 1-2 cm out. The look keeps all of the
+  charger and a margin round it in view, since the case can stick out past its rim; if that
+  picture gives nothing, the ordinary look toward it is tried. The charger's ring glowing green
+  means it is charging: that ends it, wherever the case sits (the glow also hides the rim).
+- Nudge: 0.8-3 cm off, the closed fingertips come down beside the case on the side away from the
+  middle, about 1.5 cm up its side (plus a centimetre for the arm's sag there), and push it the offset across; then it looks again (up to two
+  pushes). The fingertip lands only to about a centimetre, so a push can go short or long; the
+  look after each takes care of that. Still off, or more than 3 cm off, the case is picked up and
+  set down again (at most twice), aimed the other way by the offset so far. That offset is
+  remembered for the next run's first drop: it is much the same every time (the arm sags).
+- Letting go on the charger: held at the tilt it was gripped at, 3 mm above the charger, fingers
+  opened slowly and still a moment before lifting. Tilted the other way and let go from 1 cm, it
+  landed on an edge and slid. On the charger, the case is taken to sit 1 cm higher, both where it
+  is seen and where it is gripped.
 - Faults: the K210 now and then stops sending pictures until it is interrupted. After one missed
   picture (1.2 s) it is interrupted back to its prompt, then if need be reconnected.
 

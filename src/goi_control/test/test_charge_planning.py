@@ -1,6 +1,8 @@
 """Planning the carry to the charger, without the robot: the planner's parts of Fetch only."""
 import math
 
+import numpy as np
+
 import pytest
 
 from goi_control.fetch import Fetch
@@ -42,3 +44,40 @@ def test_every_set_down_gets_closer(s, held_at):
         assert f.reaches(*f.in_base(CHARGER), f.goal[1])
         return
     assert math.dist(desk, CHARGER) < math.dist(held_at, CHARGER)
+
+
+class Recorder:
+    def __init__(self):
+        self.poses = []
+
+    def close_gripper(self, *a, **k):
+        pass
+
+    def transfer(self, target, **k):
+        self.poses.append(target)
+
+    def go(self, target, **k):
+        self.poses.append(target)
+
+
+def tip(pose):
+    r, yaw, z, _ = pose
+    return np.array([r * math.cos(yaw), r * math.sin(yaw)]), z
+
+
+def test_nudge_pushes_toward_the_middle_from_the_far_side():
+    f = planner(0.30, None)
+    f.arm = Recorder()
+    middle = np.array([0.19, -0.05])                    # the charger, base frame
+    offset = np.array([0.0, -0.01])                     # the case is 1 cm off, to the right
+    case = middle + offset
+    f.nudge(offset, case, 0.0)                          # long side along x: pushed across its width
+    (above, za), (down, zd), (end, ze), (up, zu) = (tip(p) for p in f.arm.poses)
+    half = f.item.width / 2 + f.cfg['finger_half']
+    # Comes down beside it on the side away from the middle, clear of it, below its top...
+    assert down[1] < case[1] - half and abs(down[0] - case[0]) < 1e-6
+    # (sent that much higher where the arm sags)
+    assert f.cfg['table_z'] + 0.01 < zd - f.cfg['nudge_sag'] < f.cfg['table_z'] + 0.01 + f.item.height
+    # ...and ends where its edge has moved the offset toward the middle.
+    assert end[1] == pytest.approx(middle[1] - half, abs=1e-6)
+    assert za > zd and zu > ze

@@ -327,6 +327,18 @@ def fit_circle(pts, radius, tol, tries=200):
     return np.array(c[:2]), c[2], int(good.sum())
 
 
+def glows(img, centre, radius):
+    """Pixels of bright green within `radius` px of `centre`: the charger's ring lights up green
+    while it charges (84-363 such pixels, none before; other green things on the desk are kept
+    out by looking only there)."""
+    h, w = img.shape[:2]
+    ys, xs = np.ogrid[:h, :w]
+    near = (xs - centre[0]) ** 2 + (ys - centre[1]) ** 2 <= radius ** 2
+    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+    green = (hsv[..., 0] >= 40) & (hsv[..., 0] <= 90) & (hsv[..., 1] >= 90) & (hsv[..., 2] >= 110)
+    return int((green & near).sum())
+
+
 def _circle(pts):
     """(u, v, r) of the least-squares circle through points, or None if they are in a line."""
     a = np.c_[2 * pts, np.ones(len(pts))]
@@ -369,12 +381,12 @@ def find_block(img, near, area, window=80):
     return (cx + x1, cy + y1), (math.cos(a), math.sin(a))
 
 
-def find_white(img, min_px=80):
+def find_white(img, min_px=80, v_min=236, s_max=40):
     """Outlines (convex hulls, pixels) of the white things in a picture, wholly in view: where
     the fill light makes the desk shine it stays under about 230, white plastic and paper reach
     245 or more."""
     hsv = cv2.cvtColor(cv2.GaussianBlur(img, (3, 3), 0), cv2.COLOR_BGR2HSV)
-    mask = ((hsv[..., 2] > 236) & (hsv[..., 1] < 40)).astype(np.uint8) * 255
+    mask = ((hsv[..., 2] > v_min) & (hsv[..., 1] < s_max)).astype(np.uint8) * 255
     mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
     mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
     n, labels, stats, _ = cv2.connectedComponentsWithStats(mask)

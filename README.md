@@ -61,7 +61,7 @@ Before first use: set the serial port in `config/driver.yaml` and measure the ra
 ros2 launch goi_bringup robot.launch.py
 host/.venv/bin/python host/detector_server.py
 ros2 run goi_control fetch --pick pen --into bowl
-ros2 run goi_control charge         # = fetch --pick airpods --onto charger
+ros2 run goi_control charge         # = fetch --pick airpods --onto charger, then a raised fist (dance: false in fetch.yaml for none)
 ros2 run goi_control throw          # find the ping-pong ball, pick it up, throw it at a person
 ```
 

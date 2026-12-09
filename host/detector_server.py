@@ -80,6 +80,8 @@ def make_handler(det):
 
 def main():
     det = Detector()
+    # The first detection loads it onto the GPU (5.5 s): done here, not on a run's first look.
+    det.detect(np.zeros((240, 320, 3), np.uint8), ['black disc'], 0.5, 640)
     server = ThreadingHTTPServer(('127.0.0.1', PORT), make_handler(det))
     server.daemon_threads = True
     print(f'detector ({MODEL}) at http://localhost:{PORT}', flush=True)

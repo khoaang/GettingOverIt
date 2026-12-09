@@ -42,7 +42,7 @@ from arm_driver.reachability import easiest, ik_fenced, reachable, strain
 from std_msgs.msg import Float64
 from goi_perception import config
 from goi_perception.rail import Rail, base_to_desk, desk_to_base
-from goi_perception.wrist_cam import Eye, WristCam, dark_outline, fit_circle
+from goi_perception.wrist_cam import Eye, WristCam, dark_outline, fit_circle, glows
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 from goi_control.memory import recall, remember
@@ -608,10 +608,12 @@ class Fetch:
             self.log(f"couldn't make out the {self.onto} close up; going by the first sighting")
         return place
 
-    def look_at_disc(self, at, top, radius):
-        """Look at a disc at base-frame `at` from the steepest pose that has most of it in view,
-        above where a held object hangs: (image, joints, its expected middle and radius in
+    def look_at_disc(self, at, top, radius, below=None, margin=0.8):
+        """Look at a disc at base-frame `at` from the steepest pose that has it in view to
+        `margin` of its radius round its middle (most of it: 0.8), above row `below` (where a held
+        object hangs; held_below by default): (image, joints, its expected middle and radius in
         pixels), or None if no pose does."""
+        below = self.cfg['held_below'] if below is None else below
         x, y = at
         r, yaw = math.hypot(x, y), math.atan2(y, x)
         best = None
@@ -630,20 +632,26 @@ class Fetch:
                 v = self.eye.cy + self.eye.fx * float(to @ down) / depth
                 rad = self.eye.fx * radius / depth
                 # Most of its outline in view and clear of the held object: the fit takes part of it.
-                if u - 0.8 * rad < 0 or u + 0.8 * rad > 320 or v - 0.8 * rad < 0 \
-                        or v + 0.3 * rad > self.cfg['held_below']:
+                if u - margin * rad < 0 or u + margin * rad > 320 or v - margin * rad < 0 \
+                        or v + min(margin, 0.3) * rad > below:
                     continue
                 if best is None or ahead[2] < best[0]:
                     best = (ahead[2], (fr, z, math.radians(pitch)))
         if best is None:
             return None
-        seen = self.look(best[1], yaw)
+        return self.disc_seen(self.look(best[1], yaw), at, top, radius)
+
+    def disc_seen(self, seen, at, top, radius):
+        """(image, joints, where a disc at base-frame `at` should be in the picture and its radius
+        in pixels) for a look (image, joints), or None."""
         if seen is None:
             return None
         img, q = seen
         origin, right, down, ahead = self.eye.frame(q)
-        to = np.array([x, y, top]) - origin
+        to = np.array([*at, top]) - origin
         depth = float(to @ ahead)
+        if depth < 0.05:
+            return None
         near = (self.eye.cx + self.eye.fx * float(to @ right) / depth, self.eye.cy + self.eye.fx * float(to @ down) / depth)
         return img, q, near, self.eye.fx * radius / depth
 
@@ -731,6 +739,7 @@ class Fetch:
                 break
         x, y = gx, gy
         pitch = self.grasp_plan(x, y, z, comfort=False)
+        self.grasp_pitch = pitch
         roll, rise = roll_for(skew(math.atan2(y, x), turn, self.item.period), pitch, self.item.max_tilt)
         z += rise
         self.arm.move(400, gripper=GRIPPER_OPEN, wrist_roll=roll)
@@ -782,10 +791,12 @@ class Fetch:
         self.grip_limit = min(contact + 0.1, held_below)     # closed past this: it has been dropped
         remember(self.item.name, at=None)
 
-    def put_here(self, x, y, drop_from=None):
-        """Set the object down at base-frame (x, y), or let go of it `drop_from` m above the desk."""
+    def put_here(self, x, y, drop_from=None, pitch=None):
+        """Set the object down at base-frame (x, y), or let go of it `drop_from` m above the desk;
+        at `pitch` if given and it works there."""
         z = self.item.grasp_z + 0.01 if drop_from is None else self.cfg['table_z'] + drop_from
-        pitch = self.grasp_plan(x, y, z, comfort=drop_from is None, steep=drop_from is None)   # as reaches()
+        if pitch is None or solve(x, y, z, pitch) is None or solve(x, y, z + LIFT, pitch) is None:
+            pitch = self.grasp_plan(x, y, z, comfort=drop_from is None, steep=drop_from is None)   # as reaches()
         self.arm.transfer(polar(x, y, z, pitch))
         # Still holding it? Dropped on the way, the gripper has closed further (2026-12-07: the
         # AirPods case fell out on the way to the charger, and the run said done).
@@ -795,7 +806,13 @@ class Fetch:
             self.holding = False
             self.arm.to_rest()
             raise Missed(f'dropped the {self.item.name} on the way')
-        self.arm.open_gripper()
+        if self.onto and drop_from is not None:
+            # Slowly, and still a moment before lifting: opened at speed, a finger dragged the case
+            # sideways as it let go.
+            self.arm.open_gripper(ms=900)
+            self.arm.wait(0.3)
+        else:
+            self.arm.open_gripper()
         self.holding = False
         if drop_from is None:
             remember(self.item.name, at=self.in_desk((x, y)))
@@ -884,7 +901,13 @@ class Fetch:
     def carry(self, drop_from=None):
         """Put the held object at the goal, hopping it along the rail if it is out of reach."""
         place, z = self.goal
-        self.corrections = 0
+        # What the drops onto it have been off by, aimed the other way from the first drop on: it
+        # is much the same every time (the arm sags reaching out), and a re-drop costs 15 s.
+        self.corrections, self.onto_bias = 0, np.zeros(2)
+        if self.onto:
+            bias = np.array(recall(f'{self.item.name} on {self.onto}').get('bias', [0.0, 0.0]))
+            if np.hypot(*bias) < self.cfg['max_bias']:
+                self.onto_bias = bias
         for _ in range(self.cfg['max_hops'] + self.cfg['corrections'] + 1):
             goal = self.in_base(place)
             if self.done_here() and self.into and self.container(self.into)['moves']:
@@ -909,7 +932,11 @@ class Fetch:
                         place = self.aim_onto(place)
                         self.goal = (tuple(place), z)
                         goal = self.in_base(place)
-                    self.put_here(*goal, drop_from=drop_from)
+                    aim = goal - getattr(self, 'onto_bias', np.zeros(2)) if self.onto else goal
+                    # Let go held as it was picked up: let go tilted the other way from how it
+                    # was gripped, it landed on an edge and slid.
+                    self.put_here(*aim, drop_from=drop_from,
+                                  pitch=getattr(self, 'grasp_pitch', None) if self.onto else None)
                     if self.onto and not self.landed(goal):
                         continue
                     self.arm.to_rest()
@@ -937,17 +964,124 @@ class Fetch:
         finally:
             self.item.raised, self.item.grasp_z = 0.0, z
 
+    def offset_on(self, goal):
+        """One look at the flat thing the object was set on: (charging, seen), where charging
+        says whether the charger's ring glows green and seen is (where the object is from its
+        middle, as a base-frame xy vector; where it is; which way its long side lies), both seen
+        in one picture, or None if either isn't made out. (False, None) if there is no look. The two from
+        separate looks put a case 1.5-2 cm off at 0.9 (2026-12-08): seen together, what the
+        camera and the arm get wrong is mostly the same for both."""
+        info = self.container(self.onto)
+        top = self.cfg['table_z'] + info['height']
+        charging, found = False, None
+        # The object sits up to its half diagonal out from the middle, so all of the charger and
+        # more is kept in view: with most of it, the case's top was cut off by the picture's edge
+        # and nothing was measured (2026-12-08). Failing that, the usual look aimed at it.
+        for view in ('close', 'near'):
+            if view == 'close':
+                seen = self.look_at_disc(goal, top, info['radius'], below=self.cfg['fingers_below'], margin=1.5)
+            else:
+                seen = self.disc_seen(self.look(LOOK_NEAR, math.atan2(goal[1], goal[0])), goal, top, info['radius'])
+            if seen is None:
+                continue
+            charging, found = self.measure_on(seen, info)
+            if charging or found is not None:
+                break
+        return charging, found
+
+    def measure_on(self, seen, info):
+        """(charging, (offset, where, which way)) from one look at the charger; see offset_on."""
+        img, q, near, rad_px = seen
+        charging = glows(img, near, 1.5 * rad_px) >= self.cfg['glow_px']
+        pts = dark_outline(img, near, rad_px)
+        on_desk = [self.on_table(tuple(p), q, height=info['height']) for p in pts]
+        fit = fit_circle([p for p in on_desk if p is not None], info['radius'], 0.004)
+        if fit is None or fit[2] < max(25, 0.25 * 2 * math.pi * rad_px):
+            return charging, None
+        with self.raised(info['height']):
+            case = self.item.white_one(self, img, q)
+        if case is None:
+            return charging, None
+        return charging, (np.array(case[0]) - fit[0], np.array(case[0]), case[1])
+
+    def nudge(self, offset, case, along):
+        """Push the object (on the charger) toward the charger's middle by `offset` reversed:
+        the closed fingertips come down beside it, on the side away from the middle, at half its
+        height, and push it across. Its outline says where its edge is on that side."""
+        dist = float(np.hypot(*offset))
+        u = -np.asarray(offset) / dist                  # the way it is to go
+        th = math.atan2(u[1], u[0]) - along
+        edge = self.item.length / 2 * abs(math.cos(th)) + self.item.width / 2 * abs(math.sin(th))
+        end = case - u * (edge + self.cfg['finger_half']) + u * dist
+        start = end - u * (dist + self.cfg['nudge_clear'])
+        z = self.cfg['table_z'] + self.container(self.onto)['height'] + self.item.height * self.cfg['nudge_at'] \
+            + self.cfg['nudge_sag']
+        # Not tilted back past straight down: the fingertips lead only in front of the wrist.
+        pitch = reachable(*start, z, comfort=False)
+        if pitch is None or solve(*end, z, pitch) is None or solve(*start, z + LIFT, pitch) is None \
+                or solve(*end, z + LIFT, pitch) is None:
+            raise Abort('no way to push it from there')
+        self.arm.close_gripper()
+        self.arm.transfer(polar(*start, z + LIFT, pitch))
+        self.arm.go(polar(*start, z, pitch))
+        self.arm.go(polar(*end, z, pitch), speed=self.cfg['nudge_speed'])
+        self.arm.go(polar(*end, z + LIFT, pitch))
+
     def landed(self, goal):
         """Look at where the object was let go: True if it is on the middle of the goal (base xy),
         or close enough after the corrections allowed. If not, it is picked up again: off the
         charger to be put down again, aimed afresh, or from wherever it fell."""
         info = self.container(self.onto)
+        charging, seen = self.offset_on(goal) if info.get('radius') else (False, None)
+        offset = None if seen is None else seen[0]
+        if offset is not None:
+            # Aimed the other way next time: this also takes out what the arm gets wrong every
+            # time (it sags reaching out), which aiming afresh alone doesn't.
+            self.onto_bias = getattr(self, 'onto_bias', np.zeros(2)) + offset
+            self.log(f'the {self.item.name} is {offset[0] * 100:+.1f}, {offset[1] * 100:+.1f} cm from the '
+                     f'{self.onto}\'s middle')
+        # The charger's ring glows green once it charges: that is the goal, wherever it sits. Its
+        # glow also hides the dark rim the offset is measured by (2026-12-08).
+        if charging:
+            self.log(f'on the {self.onto}, charging')
+            if offset is not None:
+                remember(f'{self.item.name} on {self.onto}', bias=self.onto_bias)
+            return True
+        # A little off: pushed toward the middle, looking again after each push (asked for,
+        # 2026-12-08). The fingertip lands only to about a centimetre, so one push alone could
+        # go short or long; looking again after each, that doesn't matter.
+        for _ in range(self.cfg['nudges']):
+            if offset is None or not self.cfg['landed_tol'] <= np.hypot(*offset) <= self.cfg['nudge_max']:
+                break
+            self.log(f'nudging it {np.hypot(*offset) * 100:.1f} cm toward the middle')
+            try:
+                self.nudge(*seen)
+            except Abort as e:
+                self.log(f'no nudge: {e}')
+                break
+            charging, seen = self.offset_on(goal)
+            offset = None if seen is None else seen[0]
+            if charging:
+                break
+            if offset is not None:
+                self.log(f'now {offset[0] * 100:+.1f}, {offset[1] * 100:+.1f} cm from the middle')
+        if charging:
+            self.log(f'on the {self.onto}, charging')
+            remember(f'{self.item.name} on {self.onto}', bias=self.onto_bias)
+            return True
         with self.raised(info['height']):
             found = self.find_here(goal)
         off = None if found is None else math.dist(found[:2], goal)
+        if offset is not None:
+            off = float(np.hypot(*offset))
         on_it = off is not None and off < info.get('radius', 0.05)
-        if off is not None and (off < self.cfg['landed_tol'] or on_it and self.corrections >= self.cfg['corrections']):
+        # Seen from separate looks the case and the middle are only good to 1-2 cm: no re-drop
+        # over less than that.
+        tol = self.cfg['landed_tol'] if offset is not None else self.cfg['landed_tol_rough']
+        if off is not None and (off < tol or on_it and self.corrections >= self.cfg['corrections']):
             self.log(f'on the {self.onto}, {off * 100:.1f} cm from its middle')
+            if offset is not None:
+                remember(f'{self.item.name} on {self.onto}', bias=self.onto_bias)
             return True
         if on_it:
             # Charging wants it within about a centimetre of the middle (asked for, 2026-12-08).
@@ -979,7 +1113,7 @@ class Fetch:
         elif onto:
             # Let go just above it: setting down on its top could press on it.
             place = self.find_container(onto)
-            drop_from = self.container(onto)['height'] + self.item.height / 2 + 0.01
+            drop_from = self.container(onto)['height'] + self.item.height / 2 + self.cfg['release_gap']
             self.into = onto
         z = self.item.grasp_z + 0.01 if drop_from is None else self.cfg['table_z'] + drop_from
         if rail_target_for((*place, z), self.rail, self.s) is None:

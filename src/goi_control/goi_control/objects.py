@@ -82,6 +82,7 @@ class Block:
         self.turn = math.radians(thing.get('turn', 0))
         self.grasp_z, self.max_tilt = cfg['table_z'] + self.height / 2, 0.01
         self.raised = 0.0       # m it sits above the desk (on the charger); see Fetch.raised
+        self.white_v, self.white_s = 224, 60    # its top: V over, S under (the case: V 236-245, S 15-24)
         self.max_skew = math.radians(25)        # further round, it is wider than the open gripper
         self.squeeze = 0.2                      # hard and smooth
         # Grasped with the base lined up so it is within this of straight ahead, m: there the arm
@@ -124,13 +125,16 @@ class Block:
         """(base-frame xy, direction of its long side) of a white thing in the picture whose top,
         projected onto a plane at its height, is about this size (paper is bigger, the shine on
         the desk isn't white), or None."""
-        for hull in find_white(img):
+        # A little dimmer and bluer than find_white's own cut, and its size taken loosely: in the
+        # evening only the brightest of its top passed, 3 cm across, and it went unseen in plain
+        # view (2026-12-08).
+        for hull in find_white(img, v_min=self.white_v, s_max=self.white_s):
             pts = [fetch.on_table(uv, q, self.raised + self.height) for uv in hull]
             if any(p is None for p in pts):
                 continue
             rect = cv2.minAreaRect(np.array(pts, np.float32))
             (cx, cy), (w, l) = rect[0], sorted(rect[1])
-            if abs(w - self.width) < 0.015 and abs(l - self.length) < 0.02:
+            if abs(w - self.width) < 0.018 and abs(l - self.length) < 0.022:
                 c = cv2.boxPoints(rect)
                 long = max((c[1] - c[0], c[2] - c[1]), key=np.linalg.norm)
                 return np.array([cx, cy]), math.atan2(long[1], long[0]) % math.pi

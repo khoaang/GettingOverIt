@@ -28,11 +28,16 @@ def remember(name, path=MEMORY, **note):
     except (OSError, ValueError):
         memory = {}
     for key, value in note.items():
+        if hasattr(value, 'tolist'):        # a numpy array or number
+            value = value.tolist()
         if isinstance(value, (tuple, list)):
             note[key] = [round(float(v), 3) for v in value]
         elif isinstance(value, float):
             note[key] = round(value, 3)
     memory[name] = dict(note, time=time.strftime('%Y-%m-%d %H:%M:%S'))
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, 'w') as f:
+    # Written whole, then put in place: a note that couldn't be written once cut the file off
+    # halfway and everything remembered was lost (2026-12-08).
+    with open(path + '.new', 'w') as f:
         json.dump(memory, f)
+    os.replace(path + '.new', path)
