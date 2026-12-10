@@ -75,3 +75,13 @@ The K210's screen shows a live view while a run is going.
 
 Opening the serial port resets the board and the arm moves to its home pose. Each run is
 recorded in `~/goi_runs/`.
+
+## Mac native experiments
+
+[`mac_native/README.md`](mac_native/README.md) describes a separate, ROS-free Python runner
+for bounded rail strokes, calibrated wrist-camera displacement measurements and automatic
+CSV/image logging. It includes hardware-free planning and simulation, plus an optional K210
+USB-serial camera backend. It does not replace the ROS `fetch` / `charge` demos.
+Real motion and camera localization still require hardware checks and calibration; the runner
+does not flash firmware. See [`mac_native/MAC_CHECK_20261210.md`](mac_native/MAC_CHECK_20261210.md)
+for the hardware validation limits.

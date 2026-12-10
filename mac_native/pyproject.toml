@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "goi-mac"
+version = "0.1.0"
+description = "ROS-free LeArm stroke experiments with eye-in-hand localization"
+requires-python = ">=3.11,<3.15"
+dependencies = ["numpy>=2,<3", "opencv-contrib-python>=4.10,<5", "pyserial>=3.5,<4"]
+
+[project.scripts]
+goi-mac = "goi_mac.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8,<10"]
+
+[tool.setuptools.packages.find]
+include = ["goi_mac*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

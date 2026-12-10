@@ -1,0 +1,46 @@
+{
+  "camera_mount": "after_roll",
+  "roll_sign": 1,
+  "intrinsics_file": null,
+  "handeye_file": null,
+  "rail_file": null,
+  "observation_file": null,
+  "serial": {
+    "port": null,
+    "baudrate": 115200,
+    "boot_wait_s": 3.5,
+    "firmware_extensions_confirmed": false,
+    "directions": [1, 1, 1, 1, 1, 1]
+  },
+  "camera": {"backend": "webcam", "device": 0, "width": 1280, "height": 720},
+  "tag": {
+    "dictionary": "DICT_APRILTAG_36h11",
+    "id": 0,
+    "size_m": 0.05,
+    "min_side_px": 45,
+    "max_reprojection_px": 1.5,
+    "ambiguity_margin_px": 0.1
+  },
+  "motion": {
+    "pad_r_m": 0.22,
+    "pad_pitch_deg": -60,
+    "pad_gripper_rad": -0.03,
+    "desk_z_m": 0.0,
+    "press_m": 0.002,
+    "lift_m": 0.04,
+    "stroke_ms": 1500,
+    "max_stroke_m": 0.03,
+    "min_x_m": -0.04,
+    "tracking_tolerance_rad": 0.10,
+    "observation_tolerance_rad": 0.08,
+    "travel_margin_m": 0.02
+  },
+  "measurement": {
+    "settle_s": 0.8,
+    "samples": 5,
+    "joint_stability_rad": 0.012,
+    "max_sample_bracket_s": 1.0,
+    "max_position_spread_m": 0.003,
+    "max_rotation_spread_deg": 2.0
+  }
+}
