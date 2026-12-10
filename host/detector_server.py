@@ -4,7 +4,7 @@
 
 Runs on the host, not in the ROS container: the GPU needs a newer PyTorch than Python 3.8 allows.
 
-POST /detect?classes=pen,bowl[&conf=0.05&imgsz=640]   body: a JPEG or PNG. Detections, best first:
+POST /detect?classes=pen,box[&conf=0.05&imgsz=640]    body: a JPEG or PNG. Detections, best first:
                                                       label, confidence, box and centre (pixels)
 """
 import json

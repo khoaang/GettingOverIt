@@ -12,15 +12,16 @@ camera: {fx: 280.0, cx: 160.0, cy: 120.0, up: 0.045, back: 0.10}
 table_z: -0.017       # desk plane in the arm model, m (fingertip touching at ~20 cm reach)
 cube: 0.043           # cube edge, m
 grasp_z: 0.005        # commanded fingertip z to grasp the cube (the arm sags ~1 cm at 29 cm reach)
-rod_z: -0.014         # the same for a pen lying on the desk: fingertips pressing lightly on it
+rod_z: -0.016         # the same for a pen lying on the desk: fingertips pressing lightly on it (-0.014 held it high, 2026-12-09)
 
 # Anything but the cube is found by name with host/detector_server.py (YOLO-World).
 detector_url: http://localhost:8091/detect
 detector_conf: 0.03   # a clear pen scores 0.1-0.35 in a 320x240 picture, and nothing at its edge
-# Things to drop into, by name: how high the outline the camera sees is (a bowl's rim), m, and
+# Things to drop into, by name: how high the outline the camera sees is (a pen holder's rim), m, and
 # whether it may have moved since it was found (a hand), in which case it is looked at again
-# before letting go.
+# before letting go. How wide it is comes from the detector's box.
 containers:
+  holder: {height: 0.09, moves: false}   # the brown pen holder, an open box; rim 9 cm up, measured
   bowl: {height: 0.06, moves: false}
   hand: {height: 0.03, moves: true}
   # fetch --onto: let go just above it. Its own score floor: "black disc" scored the charger
@@ -34,8 +35,15 @@ things:
 # is a black puck: "wireless charger" scores a phone 0.3-0.44, "cell phone" a laptop or the rail.
 names:
   charger: [black disc]
+  # The pen holder is dark and boxy: "open box" scores it 0.32, "cup" and "pen holder" not at all;
+  # "cup" took the AirPods case for one (2026-12-09).
+  holder: [open box]
 drop_from: 0.14       # fingertip height above the desk when letting go over a container, m
-drop_in: 0.03         # let go this far short of the container's middle, toward the rail, m
+rim_clear: 0.07       # and at least this far above its rim (0.04 let go too low over a container, 2026-12-09)
+pen_length: 0.14      # m: a pen into a container is let go upright (held level it lay across the holder)
+upright_gap: 0.015    # m: with its lower end this far above the rim
+drop_in: 0.03         # let go this far short of the container's middle, toward the rail, m (at
+                      # most a quarter of how wide it was seen to be)
 
 # Continuous push gait, ms per phase. Measured: 12 cm strokes at a 1.0 s cycle gave 7 cm/s; a
 # 0.8 s cycle with a shorter push lost a quarter of the traction. So the push keeps its time and
@@ -94,7 +102,7 @@ known_conf: 0.03     # detector score a container needs within aim_max of where 
 held_below: 170
 fingers_below: 215   # and the open fingers, with nothing held
 aim_max: 0.08
-glow_px: 40          # green pixels around the charger that say it is charging (84-363 seen; 0 when not)
+glow_px: 40          # green pixels around the charger that say it is charging (58-308 seen; 0-10 when not)
 landed_tol: 0.008    # m: set down on a flat thing (the charger), it is there if within this of its middle,
                      # measured with both in one picture (repeats to 1 mm). Charging wants about a
                      # centimetre: 0.7 cm off to the side looked off (2026-12-08)
@@ -107,7 +115,7 @@ nudge_sag: 0.01      # m higher still: the arm sags that much there (sent 1.5 cm
 nudge_clear: 0.015   # m: the fingertips come down this far from the case's edge
 finger_half: 0.005   # m: from the fingertip point to the face of the closed fingers
 nudge_speed: 0.8     # rad/s: pushing, slowly
-dance: true          # charge: arm up, gripper snapping, once it charges
+dance: true          # charge: fist up, pumped with the gripper snapping, once it charges
 release_gap: 0.003   # m above a flat thing to let go: from 1 cm the case landed on an edge and slid
 corrections: 2       # times it is picked up off the charger and set down again to get it closer to the middle
 regrasp_up: 0.005    # m higher to grasp it off the charger: steeply, it sometimes went in too deep
@@ -115,6 +123,7 @@ regrasp_up: 0.005    # m higher to grasp it off the charger: steeply, it sometim
 # bowl's rim).
 drop_reach: 0.26      # m: no final drop from farther out than this
 pick_reach: 0.24      # m: no grasp from farther out (strain only ranks; at 28 cm the AirPods case slipped out)
+pick_stretch: 0.02    # m past pick_reach a grasp is still tried when the base can't get nearer
 container_conf: 0.15  # detector score a container needs (unless it sets its own conf): the
                       # phone that stood in for the charger scored 0.17-0.78, things it is not 0.04-0.08
 drop_clear: 0.18      # (from the place point, 3 cm short of a bowl's middle: 0.10 set a pen at the rim)

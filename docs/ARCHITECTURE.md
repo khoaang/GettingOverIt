@@ -21,9 +21,11 @@ We read it after every set of push strokes.
 
 ## Perception
 
-The wrist camera takes a photo and YOLO-World finds the pen or the bowl by name. We project each
+The wrist camera takes a photo and YOLO-World finds the pen or the pen holder (as "open box") by name. We project each
 pixel onto the desk using the camera model and the arm's forward kinematics (Labs 3 and 6), so we
-can locate objects in the base frame from wherever the arm is. For the pen we also fit a line to
+can locate objects in the base frame from wherever the arm is. A container's width comes from
+the left and right edges of its box, projected onto the plane of its rim (its height is set in
+fetch.yaml: a top-down picture doesn't show it). For the pen we also fit a line to
 get its direction and width. YOLO-World doesn't know an AirPods case, so we also look for white
 blobs whose footprint on the desk is the case's size; then the arm looks straight down on it and
 takes its centre and long side from the outline. The charger, a black puck, is asked for as
@@ -41,15 +43,20 @@ takes its centre and long side from the outline. The charger, a black puck, is a
 
 ## Planning
 
-- Reachability: we solve inverse kinematics for every grasp before anything moves (Lab 5).
+- Reachability: we solve inverse kinematics for every grasp before anything moves (Lab 5). The
+  base stops within about 2 cm of where it is sent, so a rail position is only chosen for a
+  grasp if the grasp still works, and is within 24 cm, 2 cm either side of it.
 - Manipulability: we avoid poses near full extension, using Yoshikawa's measure sqrt(det(J J^T))
   (Lab 7). For our arm det J = r L2 L3 sin(elbow), and we use the elbow factor |sin(elbow)|.
-- Transport: if the bowl is out of reach, we set the pen down part of the way, move the base, and
+- Transport: if the pen holder is out of reach, we set the pen down part of the way, move the base, and
   pick the pen up again. Each spot and rail position is scored by base travel, manipulability,
   and how much is left to do from there. Every set-down must be at least 5 cm closer to the goal
   than where the object was picked up (any closer at all if nothing is 5 cm closer), and only where
-  the pick-up planner will accept it. It stays 18 cm from a bowl (off the rim) but only 8 cm from
+  the pick-up planner will accept it. It stays 18 cm from a pen holder (off the rim) but only 8 cm from
   the charger's middle. If nothing gets it closer but the goal is in reach, it drops from there.
+- Dropping in: the pen is let go 14 cm up, at least 7 cm above the rim, 3 cm short of the
+  middle toward the rail but no more than a quarter of the width seen. A pen is longer than a
+  pen holder is wide, so held level it can still land across the rim.
 - Grasp: the base lines up roughly with the pen and the wrist rolls the rest. The AirPods case is
   grasped with the base lined up so it is nearly straight ahead: the arm then reaches it 65-80 deg
   down and the wrist can roll the fingers square across its narrow side. From the side, at 45 deg,

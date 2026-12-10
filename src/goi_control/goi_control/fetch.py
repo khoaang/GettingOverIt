@@ -2,7 +2,7 @@
 the rail as needed. Only the driver has to be running (plus host/detector_server.py for anything
 but the cube).
 
-    ros2 run goi_control fetch --pick pen --into bowl      # found by name
+    ros2 run goi_control fetch --pick pen --into holder    # found by name
     ros2 run goi_control fetch --pick airpods --onto charger   # set down on it (see charge.py)
     ros2 run goi_control fetch --place 0.20 0.45           # the cube, to desk x y (m)
     ros2 run goi_control fetch --where                     # just report the rail position
@@ -46,7 +46,7 @@ from goi_perception.wrist_cam import Eye, WristCam, dark_outline, fit_circle, gl
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 from goi_control.memory import recall, remember
-from goi_control.objects import askew, grip_for, item_for, roll_for, skew
+from goi_control.objects import Rod, askew, grip_for, item_for, roll_for, skew
 from goi_control.record import Record
 from goi_control.planning import burst, channel_stroke, floor_under, pad_pitch, rail_target_for
 
@@ -118,6 +118,7 @@ class Fetch:
         self.holding = False
         self.goal = None        # (desk xy, z) where the object is going
         self.into = None        # name of the container it is going into, if any
+        self.widths = {}        # container name -> how wide it was last seen, m
         self.echoes = collections.deque(maxlen=40)     # (time, m) from the ultrasonic sensor
         node.create_subscription(Float64, 'rail_distance', lambda m: self.echoes.append((time.time(), m.data)), 1)
 
@@ -307,6 +308,13 @@ class Fetch:
         if middle is None or not self.in_reach(*middle, label):
             return None
         desk = self.in_desk(middle)
+        # How wide it is: the box's left and right edges, on the plane of the rim. Across the
+        # picture, as the camera's tilt stretches it up and down.
+        rim = self.container(label)['height']
+        cy = (y1 + y2) / 2
+        ends = [self.on_table((u, cy), seen[1], height=rim) for u in (x1, x2)]
+        if all(e is not None for e in ends):
+            self.widths[label] = math.dist(*ends)
         # Somewhere no rail position reaches is a false sighting: twice a dark box at the back of
         # the desk scored 0.2 as the phone (2026-12-07).
         if rail_target_for((*desk, self.cfg['table_z'] + self.container(label)['height']), self.rail, self.s) is None:
@@ -315,7 +323,7 @@ class Fetch:
         return desk
 
     def find_container(self, label):
-        """Desk xy of the middle of a container (a bowl), found by name."""
+        """Desk xy of the middle of a container (a pen holder), found by name."""
         last = recall(label).get('at')
         for s in self.stations():
             self.move_to(s, tolerance=0.06)
@@ -323,7 +331,9 @@ class Fetch:
             for pose, yaw in self.views(aim):     # the near sweep too: close in, the far one misses it
                 desk = self.container_in(label, pose, yaw, last=last)
                 if desk is not None:
-                    self.log(f'{label} at desk ({desk[0] * 100:.0f}, {desk[1] * 100:.0f}) cm')
+                    width = self.widths.get(label)
+                    self.log(f'{label} at desk ({desk[0] * 100:.0f}, {desk[1] * 100:.0f}) cm'
+                             + ('' if width is None else f', {width * 100:.0f} cm across'))
                     remember(label, at=desk)
                     return desk
         raise Abort(f'{label} not found anywhere along the rail')
@@ -559,7 +569,58 @@ class Fetch:
     def drops_at(self, goal, z):
         """Whether the object can be put at base-frame `goal`, at height z: not at full stretch
         (dropping there is shaky)."""
-        return self.reaches(*goal, z) and math.hypot(*goal) <= self.cfg['drop_reach']
+        if math.hypot(*goal) > self.cfg['drop_reach']:
+            return False
+        return self.upright_drop(*goal) is not None if self.upright() else self.reaches(*goal, z)
+
+    def upright(self):
+        """Whether the held object is let go upright: a pen into a container. Held level, a pen
+        (14 cm) lies across a pen holder's mouth (8 cm) (2026-12-09)."""
+        return self.into is not None and not self.onto and isinstance(self.item, Rod)
+
+    def upright_drop(self, x, y):
+        """(x, y, z, pitch) of the fingertips to let a pen go upright into the container whose
+        middle is at base-frame (x, y), or None if the arm can't hold it so there.
+
+        A pen is gripped across its middle, lying along the arm, so with the wrist rolled square
+        tilting the gripper up from pointing down stands the pen up. Level (pitch 0) is only
+        reached 26 cm out and more at this height; tilted down by p, the pen leans p from upright
+        and its lower end hangs toward the base by half its length times sin p. The most upright
+        tilt the arm can hold is taken, and the fingertips are aimed past the middle by half
+        that lean, so the lower half of the pen goes in about centred."""
+        half = self.cfg['pen_length'] / 2
+        rim = self.cfg['table_z'] + self.container(self.into)['height']
+        r = math.hypot(x, y)
+        for deg in range(-10, -31, -5):
+            p = math.radians(deg)
+            z = rim + self.cfg['upright_gap'] + half * math.cos(p)
+            out = (r + half * math.sin(-p) / 2) / r
+            if solve_exact(x * out, y * out, z, p) is not None and solve_exact(x * out, y * out, z + LIFT / 2, p) is not None:
+                return x * out, y * out, z, p
+        return None
+
+    def drop_upright(self, x, y):
+        """Let a pen go upright into the container whose middle is at base-frame (x, y)."""
+        pose = self.upright_drop(x, y)
+        if pose is None:
+            raise Abort(f'no way to hold the {self.item.name} upright over the {self.into}')
+        ax, ay, z, p = pose
+        self.arm.move(300, wrist_roll=0.0)      # the pen along the arm: tilting the wrist stands it up
+        # Down onto it from above, not across: the pen's lower end hangs below the fingertips.
+        self.arm.transfer(polar(ax, ay, z + LIFT / 2, p))
+        self.arm.go(polar(ax, ay, z, p), exact_pitch=True)
+        self.arm.wait(0.2)
+        if self.arm.joints['gripper'] > getattr(self, 'grip_limit', math.inf):
+            self.arm.open_gripper()
+            self.holding = False
+            self.arm.to_rest()
+            raise Missed(f'dropped the {self.item.name} on the way')
+        self.log(f'letting the {self.item.name} go upright, {math.degrees(-p):.0f} deg from level')
+        self.arm.open_gripper()
+        self.arm.wait(0.3)
+        self.holding = False
+        remember(self.item.name, inside=self.into)
+        self.arm.go(polar(ax, ay, z + LIFT / 2, p))
 
     def done_here(self):
         """Whether the goal can be put from where the base is."""
@@ -667,9 +728,13 @@ class Fetch:
                 return self._stance(desk, turn, max_off)
             except Abort:
                 pass        # nowhere lined up will do: the best it can do will have to do
-        return self._stance(desk, turn, None)
+        try:
+            return self._stance(desk, turn, None)
+        except Abort:
+            # Only just in pick_reach, from one place: go there and hope the base stops close.
+            return self._stance(desk, turn, None, slack=False)
 
-    def grasp_from(self, desk, s, turn, max_off):
+    def grasp_from(self, desk, s, turn, max_off, slack=True):
         """(strain, how far askew) of grasping the object at desk xy, turned `turn`, from rail
         position s; None if it can't be grasped from there. The one test of where a grasp works:
         stance picks by it, and next_drop sets down only where it will pass."""
@@ -679,10 +744,15 @@ class Fetch:
             return None
         if max_off is not None and abs(y) > max_off:
             return None
-        # The base stops within about half the tolerance: the grasp has to work there too.
+        # The base stops within about half the tolerance: the grasp has to work there too, and be
+        # in pick_reach. At the edge of pick_reach, the base stopped 3 cm short and the pen was
+        # 25 cm out (2026-12-09).
         m = self.cfg['tolerance'] / 2
-        if any(self.reachable(*self.in_base(desk, s + d), self.item.grasp_z, comfort=False) is None for d in (-m, m)):
-            return None
+        for d in (-m, m):
+            xd, yd = self.in_base(desk, s + d)
+            if slack and math.hypot(xd, yd) > self.cfg['pick_reach'] \
+                    or self.reachable(xd, yd, self.item.grasp_z, comfort=False) is None:
+                return None
         off = self.askew(x, y, turn)
         # Something boxy grasped too far askew is grasped the long way: the wrist can't roll
         # far enough (2026-12-07, the AirPods case from 15 cm to the side). Not at all, then.
@@ -690,10 +760,10 @@ class Fetch:
             return None
         return pick, off
 
-    def _stance(self, desk, turn, max_off):
+    def _stance(self, desk, turn, max_off, slack=True):
         best, here, w = None, None, self.cfg['strain_weight']
         for s in sorted({*self.rail_steps(), self.s}):
-            grasp = self.grasp_from(desk, s, turn, max_off)
+            grasp = self.grasp_from(desk, s, turn, max_off, slack)
             if grasp is None:
                 continue
             pick, off = grasp
@@ -795,6 +865,8 @@ class Fetch:
     def put_here(self, x, y, drop_from=None, pitch=None):
         """Set the object down at base-frame (x, y), or let go of it `drop_from` m above the desk;
         at `pitch` if given and it works there."""
+        if drop_from is not None and self.upright():
+            return self.drop_upright(x, y)
         z = self.item.grasp_z + 0.01 if drop_from is None else self.cfg['table_z'] + drop_from
         if pitch is None or solve(x, y, z, pitch) is None or solve(x, y, z + LIFT, pitch) is None:
             pitch = self.grasp_plan(x, y, z, comfort=drop_from is None, steep=drop_from is None)   # as reaches()
@@ -839,7 +911,14 @@ class Fetch:
                 found = self.find_here(self.in_base(desk)) or self.find()
             r = math.hypot(*found[:2])
             if r > self.cfg['pick_reach']:
-                raise Abort(f'the {self.item.name} is {r * 100:.0f} cm out from here: too far to grasp well')
+                # A little past pick_reach and the base won't go nearer (the move is too short for a
+                # stroke): grasp from here if the arm reaches it. 24.2 cm out, the base was asked
+                # three times for 3 cm, never moved, and the run ended (2026-12-09).
+                if r > self.cfg['pick_reach'] + self.cfg['pick_stretch'] \
+                        or self.reachable(*found[:2], self.item.grasp_z, comfort=False) is None:
+                    raise Abort(f'the {self.item.name} is {r * 100:.0f} cm out from here, too far to grasp well, '
+                                f'and the base did not get where it could be grasped from')
+                self.log(f'{r * 100:.1f} cm out, past {self.cfg["pick_reach"] * 100:.0f}: grasping from here anyway')
             try:
                 return self.pick_here(*found)
             except Missed:
@@ -912,8 +991,7 @@ class Fetch:
         for _ in range(self.cfg['max_hops'] + self.cfg['corrections'] + 1):
             goal = self.in_base(place)
             if self.done_here() and self.into and self.container(self.into)['moves']:
-                place = self.look_again(self.into, np.array(place) + [self.cfg['drop_in'], 0.0]) \
-                    - [self.cfg['drop_in'], 0.0]
+                place = self.look_again(self.into, np.array(place) + [self.drop_in, 0.0]) - [self.drop_in, 0.0]
                 self.goal = (tuple(place), z)
                 goal = self.in_base(place)
             try:
@@ -1100,7 +1178,8 @@ class Fetch:
     def run(self, place=None, into=None, onto=None):
         """Fetch the object to desk xy `place`, drop it into the container called `into`, or set
         it down on the middle of the flat thing called `onto`."""
-        drop_from = self.cfg['drop_from'] if into else None
+        drop_from = max(self.cfg['drop_from'], self.container(into)['height']
+                        + self.cfg['rim_clear']) if into else None
         # A run that stopped with the object in the gripper left a note. Believe it unless the
         # gripper has been opened since.
         self.onto = onto
@@ -1109,9 +1188,15 @@ class Fetch:
         self.locate()
         self.into = into
         if into:
-            bowl = self.find_container(into)
-            # Aim a little to the near side of the middle: the bowl is wide, the arm's reach isn't.
-            place = np.array(bowl) - [self.cfg['drop_in'], 0.0]
+            middle = self.find_container(into)
+            # Aim a little to the near side of the middle: a bowl is wide, the arm's reach isn't.
+            # Into something narrow (a pen holder) no more than a quarter of the way out, or the pen
+            # lands on the rim.
+            width = self.widths.get(into)
+            self.drop_in = self.cfg['drop_in'] if width is None else min(self.cfg['drop_in'], width / 4)
+            if self.upright():
+                self.drop_in = 0.0      # upright_drop aims for itself
+            place = np.array(middle) - [self.drop_in, 0.0]
         elif onto:
             # Let go just above it: setting down on its top could press on it.
             place = self.find_container(onto)
@@ -1138,7 +1223,7 @@ def main():
     ap = argparse.ArgumentParser(description='Pick something up and put it somewhere.')
     ap.add_argument('--pick', default='cube', metavar='NAME', help="'cube', or a name for the detector (pen)")
     ap.add_argument('--place', nargs=2, type=float, metavar=('X', 'Y'), help='put it at this desk point, m')
-    ap.add_argument('--into', metavar='NAME', help='drop it into this container (bowl)')
+    ap.add_argument('--into', metavar='NAME', help='drop it into this container (holder, bowl)')
     ap.add_argument('--onto', metavar='NAME', help='set it down on this (charger)')
     ap.add_argument('--where', action='store_true', help='just report the rail position')
     a, ros_args = ap.parse_known_args()

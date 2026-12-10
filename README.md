@@ -16,7 +16,7 @@ Objectives:
 - Transport objects beyond the arm's normal reachable workspace using intermediate placements
   and repeated repositioning.
 
-Demos: find a pen on the desk and drop it into a bowl anywhere along the rail; put an AirPods
+Demos: find a pen on the desk and drop it into a pen holder anywhere along the rail; put an AirPods
 case on the wireless charger.
 
 ## Code structure
@@ -60,8 +60,8 @@ Before first use: set the serial port in `config/driver.yaml` and measure the ra
 ```
 ros2 launch goi_bringup robot.launch.py
 host/.venv/bin/python host/detector_server.py
-ros2 run goi_control fetch --pick pen --into bowl
-ros2 run goi_control charge         # = fetch --pick airpods --onto charger, then a raised fist (dance: false in fetch.yaml for none)
+ros2 run goi_control tidy           # = fetch --pick pen --into holder
+ros2 run goi_control charge         # = fetch --pick airpods --onto charger, then a pumped fist (dance: false in fetch.yaml for none)
 ros2 run goi_control throw          # find the ping-pong ball, pick it up, throw it at a person
 ```
 

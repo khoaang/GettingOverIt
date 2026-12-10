@@ -329,13 +329,15 @@ def fit_circle(pts, radius, tol, tries=200):
 
 def glows(img, centre, radius):
     """Pixels of bright green within `radius` px of `centre`: the charger's ring lights up green
-    while it charges (84-363 such pixels, none before; other green things on the desk are kept
-    out by looking only there)."""
+    while it charges (58-308 such pixels, none before; other green things on the desk are kept
+    out by looking only there). The ring is blue-green and deep (hue 78-86, saturation 110-230);
+    in warm light the charger's dull top reads olive (hue 45-55, saturation 90-97) and, with
+    the old bounds (hue from 40, saturation from 90), passed for charging (2026-12-09)."""
     h, w = img.shape[:2]
     ys, xs = np.ogrid[:h, :w]
     near = (xs - centre[0]) ** 2 + (ys - centre[1]) ** 2 <= radius ** 2
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
-    green = (hsv[..., 0] >= 40) & (hsv[..., 0] <= 90) & (hsv[..., 1] >= 90) & (hsv[..., 2] >= 110)
+    green = (hsv[..., 0] >= 65) & (hsv[..., 0] <= 95) & (hsv[..., 1] >= 110) & (hsv[..., 2] >= 110)
     return int((green & near).sum())
 
 
