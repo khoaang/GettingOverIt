@@ -298,7 +298,22 @@ class Fetch:
         x1, y1, x2, y2 = boxes[0]['box']
         height = self.container(label)['height'] / 2
         middle = self.on_table(boxes[0]['center'], seen[1], height=height)
-        if min(x1, y1) < 3 or x2 > 316 or y2 > 236:
+        width = None
+        if y1 < 3 and x1 >= 3 and x2 <= 316 and y2 <= 236:
+            # Only its top cut off: something tall (the pen holder, 9 cm) runs off the top of the
+            # picture from every look pose, and was turned away as cut off 40-odd times in a run
+            # (2026-12-09). The middle of its bottom edge is where its front meets the desk; its
+            # middle is half its width further on, away from the camera. The box's sides come
+            # from its top, nearer the camera and so bigger: put on the desk they made the 8 cm
+            # holder 11-14 cm wide, so a known width is used where there is one.
+            front = self.on_table(((x1 + x2) / 2, y2), seen[1])
+            a, b = (self.on_table((u, y2), seen[1]) for u in (x1, x2))
+            if front is None or a is None or b is None:
+                return None
+            width = self.container(label).get('width', math.dist(a, b))
+            away = np.asarray(front) - self.eye.frame(seen[1])[0][:2]
+            middle = front + away / np.linalg.norm(away) * width / 2
+        elif min(x1, y1) < 3 or x2 > 316 or y2 > 236:
             # Cut off by the frame, so its middle is a guess: look again from nearer, aimed at the
             # guess (the phone that stood in for the charger, 18 cm out, was cut off at the corner
             # of LOOK_NEAR). Straight down from high enough to see all of it is out of reach.
@@ -313,7 +328,9 @@ class Fetch:
         rim = self.container(label)['height']
         cy = (y1 + y2) / 2
         ends = [self.on_table((u, cy), seen[1], height=rim) for u in (x1, x2)]
-        if all(e is not None for e in ends):
+        if width is not None:
+            self.widths[label] = width
+        elif all(e is not None for e in ends):
             self.widths[label] = math.dist(*ends)
         # Somewhere no rail position reaches is a false sighting: twice a dark box at the back of
         # the desk scored 0.2 as the phone (2026-12-07).
@@ -569,9 +586,14 @@ class Fetch:
     def drops_at(self, goal, z):
         """Whether the object can be put at base-frame `goal`, at height z: not at full stretch
         (dropping there is shaky)."""
+        if self.upright():
+            # Held upright the arm is folded up high, not at full stretch: the holder 26.8 cm out,
+            # past drop_reach, was out of reach for good, yet the pen goes 2 deg from straight up
+            # there (2026-12-09).
+            return math.hypot(*goal) <= self.cfg['upright_reach'] and self.upright_drop(*goal) is not None
         if math.hypot(*goal) > self.cfg['drop_reach']:
             return False
-        return self.upright_drop(*goal) is not None if self.upright() else self.reaches(*goal, z)
+        return self.reaches(*goal, z)
 
     def upright(self):
         """Whether the held object is let go upright: a pen into a container. Held level, a pen
@@ -591,7 +613,10 @@ class Fetch:
         half = self.cfg['pen_length'] / 2
         rim = self.cfg['table_z'] + self.container(self.into)['height']
         r = math.hypot(x, y)
-        for deg in range(-10, -31, -5):
+        # Straight up if it can (27-28 cm out it can, 23-26 cm out only 10-20 deg from it), else
+        # as little tilt as will do, by the degree: from 10 deg in 5 deg steps, a holder 26.8 cm
+        # out had no way at all, though 2 deg would do (2026-12-09).
+        for deg in range(0, -31, -1):
             p = math.radians(deg)
             z = rim + self.cfg['upright_gap'] + half * math.cos(p)
             out = (r + half * math.sin(-p) / 2) / r

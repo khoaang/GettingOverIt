@@ -12,7 +12,7 @@ camera: {fx: 280.0, cx: 160.0, cy: 120.0, up: 0.045, back: 0.10}
 table_z: -0.017       # desk plane in the arm model, m (fingertip touching at ~20 cm reach)
 cube: 0.043           # cube edge, m
 grasp_z: 0.005        # commanded fingertip z to grasp the cube (the arm sags ~1 cm at 29 cm reach)
-rod_z: -0.016         # the same for a pen lying on the desk: fingertips pressing lightly on it (-0.014 held it high, 2026-12-09)
+rod_z: -0.018         # the same for a pen lying on the desk: fingertips pressing lightly on it (-0.014, -0.016 held it high, 2026-12-09)
 
 # Anything but the cube is found by name with host/detector_server.py (YOLO-World).
 detector_url: http://localhost:8091/detect
@@ -21,7 +21,7 @@ detector_conf: 0.03   # a clear pen scores 0.1-0.35 in a 320x240 picture, and no
 # whether it may have moved since it was found (a hand), in which case it is looked at again
 # before letting go. How wide it is comes from the detector's box.
 containers:
-  holder: {height: 0.09, moves: false}   # the brown pen holder, an open box; rim 9 cm up, measured
+  holder: {height: 0.09, width: 0.08, moves: false}   # the brown pen holder, an open box; rim 9 cm up, 8 cm across, measured
   bowl: {height: 0.06, moves: false}
   hand: {height: 0.03, moves: true}
   # fetch --onto: let go just above it. Its own score floor: "black disc" scored the charger
@@ -122,6 +122,7 @@ regrasp_up: 0.005    # m higher to grasp it off the charger: steeply, it sometim
 # Carrying: the object is never set down within this of the place point (it could land on the
 # bowl's rim).
 drop_reach: 0.26      # m: no final drop from farther out than this
+upright_reach: 0.29   # m: the same for a pen let go upright (the arm folded up high, not stretched)
 pick_reach: 0.24      # m: no grasp from farther out (strain only ranks; at 28 cm the AirPods case slipped out)
 pick_stretch: 0.02    # m past pick_reach a grasp is still tried when the base can't get nearer
 container_conf: 0.15  # detector score a container needs (unless it sets its own conf): the

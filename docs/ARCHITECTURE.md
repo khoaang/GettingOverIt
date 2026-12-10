@@ -25,7 +25,9 @@ The wrist camera takes a photo and YOLO-World finds the pen or the pen holder (a
 pixel onto the desk using the camera model and the arm's forward kinematics (Labs 3 and 6), so we
 can locate objects in the base frame from wherever the arm is. A container's width comes from
 the left and right edges of its box, projected onto the plane of its rim (its height is set in
-fetch.yaml: a top-down picture doesn't show it). For the pen we also fit a line to
+fetch.yaml: a top-down picture doesn't show it). The pen holder is tall enough that its top runs
+off the top of the picture from every look pose; then we take its middle from the bottom edge of
+its box, where its front meets the desk, plus half its known width. For the pen we also fit a line to
 get its direction and width. YOLO-World doesn't know an AirPods case, so we also look for white
 blobs whose footprint on the desk is the case's size; then the arm looks straight down on it and
 takes its centre and long side from the outline. The charger, a black puck, is asked for as
@@ -57,6 +59,9 @@ takes its centre and long side from the outline. The charger, a black puck, is a
 - Dropping in: the pen is let go 14 cm up, at least 7 cm above the rim, 3 cm short of the
   middle toward the rail but no more than a quarter of the width seen. A pen is longer than a
   pen holder is wide, so held level it can still land across the rim.
+  So it is let go as upright as the arm can hold it there: straight up 27-28 cm out, leaning
+  10-20 deg 23-26 cm out. Held up high the arm isn't at full stretch, so an upright drop may be
+  up to 29 cm out (other drops 26).
 - Grasp: the base lines up roughly with the pen and the wrist rolls the rest. The AirPods case is
   grasped with the base lined up so it is nearly straight ahead: the arm then reaches it 65-80 deg
   down and the wrist can roll the fingers square across its narrow side. From the side, at 45 deg,
