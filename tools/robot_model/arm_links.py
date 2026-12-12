@@ -14,9 +14,16 @@ def link_of(o, lo, hi):
     if lo[2] > 238 and c[1] < 40: return 4                      # K210 and its bracket
     for name, J, parent, child in JOINTS:
         d = np.linalg.norm(p - J)
-        if o['layer'] in SCREWS and d < 14: return child         # horn screws ride on the driven link
+        # The shoulder servo sits in the base and turns the upper arm. The elbow and wrist servos
+        # are the other way round: each sits in a bracket on the link beyond the joint (the wrist
+        # one with the roll servo, so it stays square to the gripper) and its horn is bolted to the
+        # link before.
+        body, horn = (parent, child) if name == 'shoulder' else (child, parent)
+        if d < 2: return horn                                    # horn and the bearing cap opposite
+        if name != 'shoulder' and d < 40 and lo[0] > 229 and hi[0] < 279: return body  # servo, bracket, their screws
+        if o['layer'] in SCREWS and d < 14: return horn          # horn screws
         size = (hi - lo)[1:].max()
-        if o['layer'] not in SCREWS and d < 24 and lo[0] > 236 and hi[0] < 278 and size < 50: return parent  # servo body
+        if o['layer'] not in SCREWS and d < 24 and lo[0] > 229 and hi[0] < 279 and size < 60: return body  # servo, its bracket
     return min(SEGS, key=lambda k: segdist(p, *SEGS[k]))
 
 # Gripper: a geared parallel linkage in the model's x-y plane (z up). Left side given; the right
