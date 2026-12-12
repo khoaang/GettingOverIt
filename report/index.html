@@ -22,7 +22,34 @@
     .sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: .4rem; font-size: .85rem; }
     .sides .layer { margin-bottom: 0; }
     .parts img { width: 100%; height: 14rem; object-fit: contain; background: #f4f6f8; }
+    .run { margin: 1.5rem 0; }
+    .run-steps { min-height: 17rem; }
+    #run-view { width: 100%; aspect-ratio: 16 / 10; background: #fafafa; border: 1px solid #dbdbdb; border-radius: 6px 6px 0 0; cursor: grab; overflow: hidden; }
+    .run-progress { height: 2px; background: #dbdbdb; }
+    .run-progress i { display: block; height: 100%; width: 0; background: #363636; }
+    .run-key { font-size: .8rem; color: #555; margin: .4rem 0 0 !important; }
+    #run-view canvas { width: 100%; height: 100%; display: block; }
+    .run-bar { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin: .6rem 0 1.25rem; }
+    .run-dots { margin: 0 !important; justify-content: center; }
+    .run-dots .button { margin-bottom: 0 !important; min-width: 2.2rem; }
+    .run.ready .step { display: none; }
+    .run.ready .step.active { display: block; }
+    .run-steps .step { margin-bottom: 1.5rem; }
+    .run-steps h4 { margin: 0 0 .4rem; font-size: 1.05rem; }
+    .shots { display: flex; gap: .5rem; flex-wrap: wrap; }
+    .shot { position: relative; width: calc(50% - .25rem); max-width: 15rem; min-width: 8rem; line-height: 0; }
+    .shot img, .strip img { width: 100%; height: auto; border-radius: 4px; }
+    .shot .det { position: absolute; border: 2px solid #ffd400; border-radius: 2px; }
+    .shot .det i { position: absolute; top: -1.2rem; left: -2px; font: 600 .7rem/1.2rem sans-serif; font-style: normal; background: #ffd400; color: #000; padding: 0 .3rem; white-space: nowrap; }
+    .strip { display: grid; grid-template-columns: repeat(5, 1fr); gap: .3rem; }
+    #robot-view { border: 1px solid #dbdbdb; width: 100%; aspect-ratio: 16 / 10; cursor: grab; background: #fafafa; border-radius: 6px; }
+    #robot-view:active { cursor: grabbing; }
+    #robot-view canvas { width: 100%; height: 100%; display: block; }
   </style>
+  <script type="importmap">
+    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
+  </script>
 </head>
 <body>
 
@@ -85,6 +112,10 @@
   <h3>Hardware</h3>
   <p>The LeArm has 5 joints and a gripper on bus servos driven by an ESP32 board. The Hiwonder K210 camera is on the wrist and the ultrasonic sensor on the base pointing down the rail. The rail has an open channel (10cm wide) in the middle with a crossbar halfway along – this is where the arm pushes.</p>
   <p>We altered the Hiwonder board firmware in two ways – play back a full trajectory on the board (Catmull-Rom splined at 50Hz) and read the sonar via I2C. Everything else (the driver, kinematics, planning, and vision) is our code.</p>
+  <figure>
+    <div id="robot-view" data-src="media/robot.glb"></div>
+    <figcaption>The arm on the rail in 3D, pushing itself along (drag to turn it). The arm is Hiwonder's model; the rail, crossbar, end plates and carriage are our parts. Googly eyes included.</figcaption>
+  </figure>
   <div class="columns">
     <div class="column">
       <figure>
@@ -305,17 +336,79 @@
   <p>The motion of the arm is timed by the joint that turns the most (which is 2.9 rad/s on average, and never above 3.3). There were two hardware issues that were quite difficult to track down. If a planned trajectory had more than 16 points, it came in too many packets, which would overflow the ESP's 256 byte buffer, causing it to fail. Also, under load the base servo wouldn't fully reach along the direction of the rail, which still is a slight issue but now is mitigated.</p>
 
   <h3>A complete run</h3>
-  <p>The driver is started with <code>ros2 launch goi_bringup robot.launch.py</code>, the detector with <code>host/detector_server.py</code>, and the task with <code>ros2 run goi_control charge</code>. Then:</p>
-  <ol>
-    <li>Read the sonar to get the rail position.</li>
-    <li>Find the charger with the wrist camera, and check that some rail position can reach it.</li>
-    <li>Find the AirPods. The place they were last seen is tried first; after that the arm stops at stations along the rail and looks from each one.</li>
-    <li>Choose where to stand for the pick, push there, and read the sonar again.</li>
-    <li>Photograph the AirPods from there, roll the wrist to line up with the case and grasp it.</li>
-    <li>If the charger is in reach, set the AirPods on it. If not, set them down closer to the charger, push along the rail, pick them up again, and repeat.</li>
-    <li>Look at the AirPods on the charger and nudge them toward the middle if needed, until it starts charging.</li>
-    <li>Save where everything ended up, along with the photos and readings from the run.</li>
-  </ol>
+  <p>The driver is started with <code>ros2 launch goi_bringup robot.launch.py</code>, the detector with <code>host/detector_server.py</code>, and the task with <code>ros2 run goi_control charge</code>.</p>
+  <p>Here's one real run, from 8 December. It's split into 8 steps to show each phase of the task. The photos under each step are real ones from the K210.</p>
+  <div class="run">
+    <div class="run-left">
+      <div id="run-view" data-src="media/robot.glb"></div>
+      <div class="run-progress"><i></i></div>
+      <p class="run-key">Black disc: the charger. White block: the AirPods case. Drag to turn.</p>
+      <div class="run-bar">
+        <button class="button is-small" type="button" data-go="-1">&larr; Previous</button>
+        <div class="run-dots buttons has-addons"></div>
+        <button class="button is-small" type="button" data-go="1">Next &rarr;</button>
+      </div>
+    </div>
+    <div class="run-steps">
+      <div class="step">
+        <h4>1. Find the charger</h4>
+        <p>The sonar reads 24.3 cm. The arm looks down and the detector, asked for a "black disc", finds the charger 21 cm out from the rail and 30 cm along it.</p>
+        <div class="shots"><div class="shot"><img src="media/run/001.jpg" alt="Wrist camera: the charger on the desk." width="320" height="240"><span class="det" style="left:27.4%;top:33.8%;width:32.7%;height:40.9%"><i>black disc</i></span></div></div>
+      </div>
+      <div class="step">
+        <h4>2. Look for the AirPods</h4>
+        <p>It looks around from where it is, at two heights. They aren't in any of the ten pictures.</p>
+        <div class="strip">
+          <img src="media/run/002.jpg" alt="" width="320" height="240"><img src="media/run/003.jpg" alt="" width="320" height="240"><img src="media/run/004.jpg" alt="" width="320" height="240"><img src="media/run/005.jpg" alt="" width="320" height="240"><img src="media/run/006.jpg" alt="" width="320" height="240">
+          <img src="media/run/007.jpg" alt="" width="320" height="240"><img src="media/run/008.jpg" alt="" width="320" height="240"><img src="media/run/009.jpg" alt="" width="320" height="240"><img src="media/run/010.jpg" alt="" width="320" height="240"><img src="media/run/011.jpg" alt="" width="320" height="240">
+        </div>
+      </div>
+      <div class="step">
+        <h4>3. Push along the rail</h4>
+        <p>So it moves on to look from further along: five strokes, the closed gripper pressed into the desk in the channel while the arm reaches out. The sonar then reads 44.1 cm – 19.8 cm moved for 27 cm of stroke.</p>
+      </div>
+      <div class="step">
+        <h4>4. Spot them and get closer</h4>
+        <p>Found 18 cm out and 16.5 cm along, too far for a good grasp. Two strokes overshoot to 65.3 cm and two more bring it back to 53.2.</p>
+        <div class="shots">
+          <div class="shot"><img src="media/run/015.jpg" alt="Wrist camera: the AirPods case in the distance." width="320" height="240"><span class="det" style="left:20.8%;top:25.2%;width:21.6%;height:29%"><i>airpods case</i></span></div>
+          <div class="shot"><img src="media/run/016.jpg" alt="Wrist camera: the case seen from straight above." width="320" height="240"></div>
+        </div>
+      </div>
+      <div class="step">
+        <h4>5. Pick them up</h4>
+        <p>From straight above it measures the case again (17.9 cm out, 7.8 cm along) and grasps it. The gripper stops at −0.43 rad, so it's holding something.</p>
+        <div class="shots">
+          <div class="shot"><img src="media/run/018.jpg" alt="Wrist camera: the case from straight above, before the grasp." width="320" height="240"></div>
+          <div class="shot"><img src="media/run/019.jpg" alt="Wrist camera: the case in the gripper." width="320" height="240"></div>
+        </div>
+      </div>
+      <div class="step">
+        <h4>6. Move them closer</h4>
+        <p>The charger is out of reach from here, and the arm can't hold anything while it pushes. It sets the case down as close to the charger as it can, pushes once (to 41.3 cm), finds it again and picks it up.</p>
+        <div class="shots">
+          <div class="shot"><img src="media/run/020.jpg" alt="Wrist camera: the case where it was set down." width="320" height="240"><span class="det" style="left:33.2%;top:64.5%;width:26.9%;height:33.2%"><i>airpods case</i></span></div>
+          <div class="shot"><img src="media/run/022.jpg" alt="Wrist camera: the case in the gripper again." width="320" height="240"></div>
+        </div>
+      </div>
+      <div class="step">
+        <h4>7. Onto the charger</h4>
+        <p>Now the charger is in reach. It carries the case over and lets go just above it.</p>
+        <div class="shots">
+          <div class="shot"><img src="media/run/023.jpg" alt="Wrist camera: carrying the case, the charger ahead." width="320" height="240"></div>
+          <div class="shot"><img src="media/run/025.jpg" alt="Wrist camera: the case on the charger." width="320" height="240"></div>
+        </div>
+      </div>
+      <div class="step">
+        <h4>8. Nudge until it charges</h4>
+        <p>The case is 0.7 and 1.4 cm off the middle. The first nudge hardly moves it; after the second the ring turns green and the run ends.</p>
+        <div class="shots">
+          <div class="shot"><img src="media/run/026.jpg" alt="Wrist camera: the case on the charger, not yet charging." width="320" height="240"></div>
+          <div class="shot"><img src="media/run/027.jpg" alt="Wrist camera: the charger's ring lit green." width="320" height="240"></div>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <h3>Getting it on the charger</h3>
   <p>This is the hardest part – the AirPods have to be within about a centimetre of the middle of the charger to charge.</p>
@@ -361,5 +454,7 @@
 </div>
 </section>
 
+<script type="module" src="robot-view.js"></script>
+<script type="module" src="run.js"></script>
 </body>
 </html>
