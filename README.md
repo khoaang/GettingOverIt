@@ -2,6 +2,12 @@
 
 EECS/BioE/ME 106A/206A, Fall 2026 - Michael Li, Yucheng Yang, Marco Ma, Khoa Nguyen
 
+![Getting Over It with Bennett Foddy](https://media.giphy.com/media/WS5CuBNfCnOd9NLA0W/giphy.gif)
+
+The project is named after *Getting Over It with Bennett Foddy*, where a man in a pot pulls himself
+up a mountain with a hammer. Our arm gets along its rail in much the same way.
+([via GIPHY](https://giphy.com/gifs/jumpscare-jump-scare-WS5CuBNfCnOd9NLA0W))
+
 We built and programmed an autonomous desk assistant using a purchased 6-DOF LeArm AI robotic arm
 mounted on a passive linear rail along the edge of a desk. Instead of using a motorized rail, the
 robot moves by pressing its gripper against the desk and pushing its base along the rail. It then
@@ -15,6 +21,8 @@ plate. It has a high task success rate on placing objects onto targets outside o
 Our demo is to find a pair of (probably uncharged, low battery) AirPods on a desk, and place them
 onto a wireless charger. Our initial task involved a pen, which goes into a pen holder anywhere
 along the rail.
+
+![The arm on its rail, with the AirPods case charging on the wireless charger](report/media/charging.jpg)
 
 ## Code structure
 
