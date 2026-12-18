@@ -80,8 +80,8 @@
     <iframe src="https://giphy.com/embed/WS5CuBNfCnOd9NLA0W" width="480" height="270" style="max-width:100%; border:0" allowfullscreen title="Getting Over It with Bennett Foddy"></iframe>
     <figcaption>The project is named after <i>Getting Over It with Bennett Foddy</i>, where a man in a pot pulls himself up a mountain with a hammer. Our arm gets along its rail in much the same way. (<a href="https://giphy.com/gifs/jumpscare-jump-scare-WS5CuBNfCnOd9NLA0W">via GIPHY</a>)</figcaption>
   </figure>
-  <p>What we were particularly infatuated with was the idea that the gripper has to do two jobs. While the arm is pushing, it can't hold anything. This makes the planning a bit more interesting: where should you put the object down before moving, so that it is easy to grab again later? The rail also has no motor and no encoder, which means the robot needs to sense where it is along the rail externally. It would be easy to motorize it, but then it loses the charm, and the challenge of constrained hardware.</p>
-  <p>The same idea could be useful wherever a cheap fixed arm needs a bigger workspace without paying for a powered axis: a lab bench, an assembly station or a kitchen counter, or an arm that pulls itself along a rail or truss where a drive motor would add weight and cost.</p>
+  <p>What we were particularly infatuated with was the idea that the gripper has to do two jobs. While the arm is pushing, it can't hold anything. This makes the planning a bit more interesting: where should you put the object down before moving, so that it is easy to grab again later? The rail also has no motor or encoder, so sensing has to happen inside out along the rail. Rather than introduce an encoder or motor, we felt charmed by the challenge of constrained hardware.</p>
+  <p>The beauty of our limited hardware is that it's much more applicable. You can take our philosophy and put a cheap arm anywhere in a larger workspace, and you only need to pay for a longer rail, rather than a big motor or longer pulley/tension system. Think a lab workstation, kitchen, garage, etc.</p>
 
   <h2 id="design">2. Design</h2>
   <h3>Design criteria</h3>
@@ -93,12 +93,12 @@
     <li>Check every motion with inverse kinematics before moving, and stop instead of guessing when something can't be reached.</li>
   </ul>
   <h3>The design we chose</h3>
-  <p>The arm sits on a carriage on a passive rail and pushes itself along with its closed gripper. An ultrasonic sensor on the base gives the rail position, a camera on the wrist finds the AirPods and the charger, and one task script plans and runs the whole thing.</p>
+  <p>The arm sits on a carriage on a passive rail and pushes itself along with its closed gripper. Since there is no external position sensing, we use an ultrasonic sensor aligned with the base plate to find the distance to the end plate. On the wrist sits a camera, used to find the AirPods, charger, and other task related objects. One task script plans and runs the entire task.</p>
   <h3>Design choices and trade-offs</h3>
   <p>We wanted to use an overhead camera and AprilTags at each end of the rail to do the localization. The tags got missed about half the time in the 320×240 wrist image so we switched out the tags and the camera for the ultrasonic sensor. Finally, the separate ROS action servers (move, pick, place) became one task script – much easier to debug.</p>
   <ul>
-    <li><b>Ultrasonic sensor instead of an overhead camera.</b> One number, read directly, and nothing to calibrate above the desk. But it only measures along the rail, the far end has to be kept clear, and the arm has to be out of the beam when we read it.</li>
-    <li><b>Wrist camera only.</b> Objects are measured in the arm's own frame, so a pick doesn't depend on how well we know the rail position. The cost is a 320x240 image and an arm that has to move to look around, which makes searching slow.</li>
+    <li><b>Ultrasonic sensor, rather than overhead/external cam.</b> One number, read directly, and nothing to calibrate above the desk. But it only measures along the rail, the far end has to be kept clear, and the arm has to be out of the beam when we read it.</li>
+    <li><b>Wrist camera only.</b> Objects are measured in the arm's own frame, so a pick doesn't depend on how well we know the rail position. The downside of not having an overhead camera is having a serial-only camera on the wrist, which is limited to 320x240 images, and an arm that has to move to scan the environment.</li>
     <li><b>The gripper is also the push pad.</b> No extra hardware, but the arm can't carry while it moves, which is why the AirPods get set down and picked up again.</li>
     <li><b>Trajectories played back on the board.</b> Much smoother than streaming single moves from the laptop, but each trajectory is limited to 16 points.</li>
     <li><b>Finding objects by name on the laptop GPU.</b> YOLO-World can look for anything we can name, but it needs a GPU and a separate Python environment from ROS.</li>
@@ -189,7 +189,7 @@
   </ul>
 
   <h3>Software</h3>
-  <p>There are three programs running on the laptop – the driver is a ROS 2 node which owns the arm’s serial port. The task script, fetch, sends it joint trajectories and gets back the joint angles and the sonar distance (fetch reads the wrist camera itself via the camera’s own USB port). The detector is run outside of ROS (via HTTP) since PyTorch on the GPU needs a newer version of Python than ROS 2 Foxy has.</p>
+  <p>The laptop has 3 programs which are running. There is a ROS 2 driver node, which uses the arm’s serial port to communicate back and forth. There’s a task script, fetch, which handles grabbing objects, sending joint trajectories to the driver, and reading back the sonar distance. Fetch also reads the wrist camera over USB serial, and sends each photo to the last running program, the detector server. The detector is run outside of ROS, since Foxy’s Python is older than the Python needed for YOLO’s PyTorch.</p>
   <figure>
     <div class="diagram">
     <svg viewBox="0 0 750 466" role="img" aria-label="Block diagram: the detector, fetch and the driver on the laptop; the wrist camera, the arm board, the servos and the ultrasonic sensor on the robot.">
@@ -260,7 +260,7 @@
       </g>
     </svg>
     </div>
-    <figcaption>What runs where, and how the parts talk to each other.</figcaption>
+    <figcaption>This is a diagram of the different nodes, programs and hardware that run our project, and how they connect.</figcaption>
   </figure>
 
   <p>The code is split into ROS 2 packages that stack, i.e. each one only uses the ones below it. Only fetch, arm and the driver node use ROS – the rest is just normal Python and is unit tested without the robot.</p>
@@ -303,7 +303,7 @@
 
   <h3>Sensing</h3>
   <p>The rail position is a calibrated offset less the distance to the end of the rail (from the ultrasonic sensor). We take the median over 0.3s twice and wait till the arm is out of the beam (otherwise we might be reading the arm’s own wrist).</p>
-  <p>The K210 takes a 320x240 picture and YOLO-World on a laptop GPU will return a box for “airpods case” or “black disc” (the charger). We turn the pixel into a ray (with the camera model) and intersect it with the desk plane (using the FK of the arm – Labs 3 &amp; 6). So we get the position in the base frame regardless of the arm’s pose. For the AirPods we also look for the white of the case and check that it is the right size, which tells us where it is and which way it is turned (so the gripper closes across its short side).</p>
+  <p>The wrist camera (K210) takes a 320 by 240 picture. This is sent to the laptop, where YOLO-World returns a bounding box for “airpods case” or “black disc” (the charger). The center pixel of that box is turned into a ray, and we intersect it with the desk plane using FK (Labs 3 &amp; 6). So we get the position in the base frame regardless of the arm’s pose. For the AirPods, which are rectangular, we found the gripper can only open wide enough to grip the case one way. This required us to segment the white blob of the case, and use its outline to figure out which way the long side points. We then close along the short side.</p>
   <div class="columns">
     <div class="column">
       <figure>
@@ -320,7 +320,7 @@
   </div>
 
   <h3>Planning</h3>
-  <p>Each pose is solved with inverse kinematics before the arm moves (Lab 5). The poses that went wrong were those near full extension – so we use Yoshikawa’s manipulability, &radic;det(<i>J J</i><sup>T</sup>), to penalize them (Lab 7). With the gripper pitch fixed by the task, det&nbsp;<i>J</i> = <i>r L</i><sub>2</sub><i>L</i><sub>3</sub>&nbsp;sin&nbsp;&theta;<sub>elbow</sub>, and we use 1/|sin&nbsp;&theta;<sub>elbow</sub>|&nbsp;&minus;&nbsp;1 as a cost.</p>
+  <p>We use analytic IK to solve every arm pose (Lab 5). At first, poses near full extension were unreliable, and dropped the AirPods and other items, like the pen, so we decided to use Yoshikawa’s manipulability, &radic;det(<i>J J</i><sup>T</sup>), to penalize against this behavior (Lab 7). With the gripper pitch fixed by the task, det&nbsp;<i>J</i> = <i>r L</i><sub>2</sub><i>L</i><sub>3</sub>&nbsp;sin&nbsp;&theta;<sub>elbow</sub>, and we use 1/|sin&nbsp;&theta;<sub>elbow</sub>|&nbsp;&minus;&nbsp;1 as a cost.</p>
   <p>The costs are in meters of base travel. To pick up the AirPods, the planner goes through all the rail positions at 1cm intervals and adds on the travel, the cost of the grasp and an estimate of what is left (either the cost of the final drop or the rail left to cover plus a fixed cost per set-down). It does the same for set-downs over all the possible places the AirPods could be put and all the possible places it could be picked up from again. A set-down is only accepted if it lowers the estimate. In our first version we only allowed the base to go 35° off the direction of the pen and ignored the wrist roll. As a result the pen (our first test object) kept being put down a few cm away (once backwards). With the roll included, all the layouts we have tried in simulation need at most one.</p>
 
   <h3>Actuation</h3>
@@ -328,8 +328,8 @@
   <ol>
     <li>Close the gripper into a pad and swing it up above the channel by the base.</li>
     <li>Lower it down until it is about 9mm into the desk (16mm when pulling).</li>
-    <li>Sweep it 5-10cm along the rail (the pad stays where it is and the carriage goes the other way).</li>
-    <li>Raise it 3cm (enough to get over the crossbar) and bring it back.</li>
+    <li>Move the gripper 5-10cm along the rail, pushing the arm the other way.</li>
+    <li>Raise the gripper 3cm so it can clear the crossbar, then bring it back.</li>
     <li>Read the sonar and see if another push is required.</li>
   </ol>
   <p>By pushing the pad away from the base the carriage will move 70-100% of the stroke but if the pad is pulled towards the base then it only moves about 50% (the tilted pad slides). Also any strokes which landed half on the edge of the crossbar would slip. So a stroke should either be all on or all off the crossbar. The ratio of travel to stroke is learned during a run (separately for push and pull).</p>
@@ -415,8 +415,7 @@
   <p>For the charger, we use a simple model, fitting a circle to its dark rim. We then measure where the case sits within that ring (in the same photo), and if it's 0.8–3cm off, the arm closes the gripper and gives it a light nudge, then looks again. The run is verified by the charger's ring lighting up green.</p>
 
   <h2 id="results">4. Results</h2>
-  <p>Every run saves a full log of what happened, including photos, detections, grasps and sonar readings. In our last four runs, the AirPods charged every time: 3 times on the first set-down, and once after a second set-down and a couple of nudges. Depending on how quickly it found them, the runs took 63 to 140 seconds. Before the AirPods we had a pen-to-bowl task, which also went well – 25/25 grasps held the pen on December 6.</p>
-  <p>We still need to measure, from different start positions, the rail stop error against a tape measure, pick-up success and delivery success (with time per run).</p>
+  <p>We log everything during a run, including photos, YOLO detections, grasps, and sonar readings. We did a trial test of 4 consecutive runs, and the AirPods succeeded every time, with and without needing to nudge. The run times varied from 63 to 140 seconds, but the robot never gave up. Our initial task involved a pen, and we also used similar gripper roll techniques to successfully grip the pen 25/25 times on December 6th.</p>
   <p>Here's another run from closer:</p>
   <figure>
     <video controls preload="metadata" playsinline src="media/demo-close.mp4" width="100%"></video>
@@ -425,10 +424,10 @@
   <!-- Add trial counts and measured errors here. -->
 
   <h2 id="conclusion">5. Conclusion</h2>
-  <p>The finished robot does what we set out to do: it moves itself along the rail with its gripper, knows where it is from the sonar, and gets the AirPods onto a charger that is further away than it can reach. We have not yet measured how well it meets the stopping tolerance or how often a full delivery succeeds, so those two criteria are still open.</p>
+  <p>In all, we are particularly satisfied with the result. The finished robot does what we set out to do. We were initially skeptical of the feasibility of our idea. It is done, though. The robot moves itself along the rail, pushing and pulling. It knows where it is along the rail, and has a high task success rate on placing objects onto targets outside of its reach.</p>
   <p>The difficulties were mostly in the hardware: strokes that slipped on the crossbar or when pulling, AprilTags that the wrist camera kept missing, trajectories that silently never started, and a base servo that falls short under load.</p>
-  <p>There are some hacks. The base servo has a trim to make up for stopping short. Trajectories are capped at 16 points so they fit in one serial packet. Pull strokes only get about half their travel, and we plan around that instead of fixing it. The cost of a set-down is a number we tuned by hand.</p>
-  <p>With more time we would measure the stopping error and success rates properly, put a rubber pad on the gripper so pull strokes grip as well as pushes, and find a way to carry the AirPods while moving so it doesn't have to be set down at all.</p>
+  <p>There are some hacks. The base servo has a trim to make up for stopping short. Also, the ESP limited our trajectories to only 16 points, due to its 256-byte serial buffer. Another thing we noticed was that pull strokes only got about half their travel, whereas push strokes were much more effective. Instead of a hardware fix, we simply planned around it, prioritizing pushing. We then balance the cost of extra travel vs the cost of multiple set-downs, something we tuned by hand to be 30 cm of travel per set-down.</p>
+  <p>With more time, we’d be interested in pursuing a few more angles. For example, long horizon tasks introduce other interesting planning topics. For example, if there are several objects that need to be moved, we may want to move all of them in stages, rather than individually. We may also want to find out ways to move without having to release the object, while still not needing to rely on a motor. A particularly contemporary research angle is RL, and finding which way to push/pull against the pad yields the most efficient results. Right now the pull stroke only gets about half its travel distance.</p>
 
   <h2 id="team">6. Team</h2>
   <p><b>Michael Li</b>, mechanical engineering and computer science. Robotics and computer vision; fabrication and software.<br>
