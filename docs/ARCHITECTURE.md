@@ -16,21 +16,24 @@
 
 ## Localization
 
-The ultrasonic sensor measures the distance to the end of the rail. That gives the rail position.
-We read it after every set of push strokes.
+Since there is no external position sensing, we use an ultrasonic sensor aligned with the base
+plate to find the distance to the end plate. That gives the rail position. We read it after every
+set of push strokes.
 
 ## Perception
 
-The wrist camera takes a photo and YOLO-World finds the pen or the pen holder (as "open box") by name. We project each
-pixel onto the desk using the camera model and the arm's forward kinematics (Labs 3 and 6), so we
-can locate objects in the base frame from wherever the arm is. A container's width comes from
+The wrist camera (K210) takes a 320 by 240 picture. This is sent to the laptop, where YOLO-World
+returns a bounding box for the pen, the pen holder (as "open box"), the AirPods case or the charger.
+The center pixel of that box is turned into a ray, and we intersect it with the desk plane using FK
+(Labs 3 and 6), so we get the position in the base frame regardless of the arm's pose. A container's width comes from
 the left and right edges of its box, projected onto the plane of its rim (its height is set in
 fetch.yaml: a top-down picture doesn't show it). The pen holder is tall enough that its top runs
 off the top of the picture from every look pose; then we take its middle from the bottom edge of
 its box, where its front meets the desk, plus half its known width. For the pen we also fit a line to
-get its direction and width. YOLO-World doesn't know an AirPods case, so we also look for white
-blobs whose footprint on the desk is the case's size; then the arm looks straight down on it and
-takes its centre and long side from the outline. The charger, a black puck, is asked for as
+get its direction and width. For the AirPods, which are rectangular, we found the
+gripper can only open wide enough to grip the case one way. This required us to segment the white
+blob of the case, and use its outline to figure out which way the long side points. We then close
+along the short side. The charger, a black puck, is asked for as
 "black disc": "wireless charger" scores a phone higher than the charger.
 
 ## Push stroke
@@ -38,18 +41,18 @@ takes its centre and long side from the outline. The charger, a black puck, is a
 1. Close the gripper into a pad and move it above the rail's channel, beside the base.
 2. Lower the pad until it presses into the desk (9 mm past it pushing, 16 mm pulling). It comes
    down already moving the way the stroke goes; straight down, digging in shoved the base back.
-3. Sweep the pad 10 cm along the rail. The pad stays planted, so the base slides the other way.
-   A stroke that crosses the crossbar's edge is planted at the bar's height.
-4. Lift the pad and return to the start pose.
+3. Move the gripper 5-10cm along the rail, pushing the arm the other way. A stroke that crosses the crossbar's edge is planted at the bar's height.
+4. Raise the gripper 3cm so it can clear the crossbar, then bring it back.
 5. Measure the new rail position and decide whether another stroke is needed.
 
 ## Planning
 
-- Reachability: we solve inverse kinematics for every grasp before anything moves (Lab 5). The
+- Reachability: we use analytic IK to solve every arm pose (Lab 5). The
   base stops within about 2 cm of where it is sent, so a rail position is only chosen for a
   grasp if the grasp still works, and is within 24 cm, 2 cm either side of it.
-- Manipulability: we avoid poses near full extension, using Yoshikawa's measure sqrt(det(J J^T))
-  (Lab 7). For our arm det J = r L2 L3 sin(elbow), and we use the elbow factor |sin(elbow)|.
+- Manipulability: at first, poses near full extension were unreliable, and dropped the AirPods and
+  other items, like the pen, so we decided to use Yoshikawa's manipulability, sqrt(det(J J^T)), to
+  penalize against this behavior (Lab 7). For our arm det J = r L2 L3 sin(elbow), and we use the elbow factor |sin(elbow)|.
 - Transport: if the pen holder is out of reach, we set the pen down part of the way, move the base, and
   pick the pen up again. Each spot and rail position is scored by base travel, manipulability,
   and how much is left to do from there. Every set-down must be at least 5 cm closer to the goal
@@ -79,6 +82,9 @@ takes its centre and long side from the outline. The charger, a black puck, is a
   charger and a margin round it in view, since the case can stick out past its rim; if that
   picture gives nothing, the ordinary look toward it is tried. The charger's ring glowing green
   means it is charging: that ends it, wherever the case sits (the glow also hides the rim).
+  The green is anything from lime to blue-green, as the room's light changes; saturation and
+  brightness, not hue, keep the charger's dull top out. Up to three pictures are taken, since
+  the ring can be out in one.
   A run that starts with the case not in the gripper looks at the charger first: if it already
   glows, the case is left where it is.
 - Nudge: 0.8-3 cm off, the closed fingertips come down beside the case on the side away from the
@@ -95,20 +101,8 @@ takes its centre and long side from the outline. The charger, a black puck, is a
 - Faults: the K210 now and then stops sending pictures until it is interrupted. After one missed
   picture (1.2 s) it is interrupted back to its prompt, then if need be reconnected.
 
-## Throw
-
-The ball is found by name and picked like the AirPods case: base lined up, placed by a look from
-straight above. A person is found by name from a level camera, and the base turns to the middle of
-them. The throw is one trajectory the board plays, the arm swinging in its plane with every joint
-flat out. Overhand, it leans back (forearm folded back, wrist cocked; the driver's fence is 20 cm
-behind the base for it) and shoulder, elbow and wrist whip forward together, the gripper opening
-early, while the fingertips are still heading up (about 23 deg); underhand, the arm scoops up and forward
-and opens halfway, about 57 deg up. The wrist rolls so the fingers close square to the throw, and
-the gripper is told to open about 120 ms after the command passes the release point: the servos
-trail it. Swings were searched over start and end poses that keep the arm off the desk and clear
-of the fence behind the base. (Twisting the base adds speed, but sends the ball off sideways.)
-
 ## Motion
 
 Every motion is timed by how far its busiest joint turns, so the arm moves at the same speed
-everywhere. The board plays trajectories back with spline interpolation (Lab 7).
+everywhere. The board plays trajectories back with spline interpolation (Lab 7). The ESP limited
+our trajectories to only 16 points, due to its 256-byte serial buffer.

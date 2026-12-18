@@ -21,9 +21,9 @@ board plays them back smoothly. Streaming single moves from the computer was too
 | 20 | `APP_DISTANCE_READ` | - | Distance from the ultrasonic sensor (I2C 0x77), mm; 0xFFFF if it doesn't answer |
 
 The base servo may go a little past +-90 deg (117-883 instead of 125-875), so the driver can make
-up for it stopping short under load (`base_trim_left` in `driver.yaml`). A trajectory sent as
-several packets can overflow the board's 256-byte serial buffer, so `fetch` keeps each one to 16
-points (one packet).
+up for it stopping short under load (`base_trim_left` in `driver.yaml`). The ESP limited our
+trajectories to only 16 points, due to its 256-byte serial buffer (`fetch` keeps each one to a
+single packet).
 
 Hiwonder's own commands still work (1 version, 3 move, 12 reset, 13 read all servos). Reading
 servo positions while a trajectory plays stalls the board, so the driver doesn't. There's also a
