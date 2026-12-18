@@ -8,27 +8,27 @@ robot moves by pressing its gripper against the desk and pushing its base along 
 lifts, resets, and repeats, allowing the same arm to handle both movement and desk tasks. This
 allows the robot to extend its reachable workspace without a motorized base.
 
-Objectives:
-- Achieve reliable locomotion along a passive linear rail using the arm's existing actuators.
-- Localize the robot along the rail using an ultrasonic sensor.
-- Perform autonomous pick-and-place operations at different locations along the workspace.
-- Coordinate locomotion and manipulation through motion planning and feedback control.
-- Transport objects beyond the arm's normal reachable workspace using intermediate placements
-  and repeated repositioning.
+The robot moves itself along the rail, pushing and pulling. Since there is no external position
+sensing, we use an ultrasonic sensor aligned with the base plate to find the distance to the end
+plate. It has a high task success rate on placing objects onto targets outside of its reach.
 
-Demos: find a pen on the desk and drop it into a pen holder anywhere along the rail; put an AirPods
-case on the wireless charger.
+Our demo is to find a pair of (probably uncharged, low battery) AirPods on a desk, and place them
+onto a wireless charger. Our initial task involved a pen, which goes into a pen holder anywhere
+along the rail.
 
 ## Code structure
 
-The arm driver is built in ROS 2. OpenCV and YOLO-World for object detection with a camera on the
-wrist, NumPy for numerical computations.
+The laptop has 3 programs which are running. There is a ROS 2 driver node, which uses the arm's
+serial port to communicate back and forth. There's a task script, fetch, which handles grabbing
+objects, sending joint trajectories to the driver, and reading back the sonar distance. Fetch also
+reads the wrist camera over USB serial, and sends each photo to the detector server. The detector
+is run outside of ROS, since Foxy's Python is older than the Python needed for YOLO's PyTorch.
 
 | Package | Modules |
 |---|---|
 | `arm_driver` | `driver_node` (publishes `/joint_states`, `/rail_distance`, subscribes to `/joint_command`), `kinematics`, `reachability`, `arm` (motion helpers) |
 | `goi_perception` | `wrist_cam` (wrist camera photos, pixel to desk), `rail` (frames) |
-| `goi_control` | `fetch` (the task), `charge` (AirPods case to the charger), `throw` (ping-pong ball at a person), `planning` (push strokes), `objects` (grasping), `memory`, `record` |
+| `goi_control` | `fetch` (the task), `charge` (AirPods case to the charger), `planning` (push strokes), `objects` (grasping), `memory`, `record` |
 | `goi_bringup` | `config/` (driver, fetch, rail), `launch/robot.launch.py` |
 | `host/` | `detector_server.py`: YOLO-World, HTTP on port 8091 |
 | `firmware/` | ESP32 firmware for the LeArm board (see `firmware/README.md`) |
@@ -62,16 +62,9 @@ ros2 launch goi_bringup robot.launch.py
 host/.venv/bin/python host/detector_server.py
 ros2 run goi_control tidy           # = fetch --pick pen --into holder
 ros2 run goi_control charge         # = fetch --pick airpods --onto charger, then a pumped fist (dance: false in fetch.yaml for none)
-ros2 run goi_control throw          # find the ping-pong ball, pick it up, throw it at a person
 ```
-
-`throw` swings fast: whoever it throws at stands out of the arm's reach, a metre or so off. It
-throws overhand, winding up by leaning back, so keep 20 cm behind the base clear (the driver's
-`min_x` fence is set to that); `throw --under` lobs it underhand. `--pick cube` throws the foam
-cube. `throw --plan` prints the throw without moving; `throw --release 20` lets go 20 ms later
-(negative: earlier).
 
 The K210's screen shows a live view while a run is going.
 
-Opening the serial port resets the board and the arm moves to its home pose. Each run is
-recorded in `~/goi_runs/`.
+Opening the serial port resets the board and the arm moves to its home pose. We log everything
+during a run, including photos, YOLO detections, grasps, and sonar readings, in `~/goi_runs/`.
